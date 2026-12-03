@@ -108,7 +108,9 @@ class DesktopStore(dir: File) : Store {
     override var apiKey: String?
         get() = secret["apiKey"]
         set(v) = wr("apiKey", v)
-    override val hasKey: Boolean get() = !apiKey.isNullOrBlank()
+    // True when the legacy key or any paired host carries a key (hosts keep their own keys).
+    override val hasKey: Boolean
+        get() = !apiKey.isNullOrBlank() || (Host.listFromJson(hostsJson)?.any { it.apiKey.isNotBlank() } == true)
     override var activeRelay: String?
         get() = rd("activeRelay")
         set(v) = wr("activeRelay", v)
@@ -180,6 +182,8 @@ class DesktopStore(dir: File) : Store {
     override fun setModelFor(profile: String, v: String) = wr("model:$profile", v)
     override fun effortFor(profile: String): String = rd("effort:$profile").orEmpty()
     override fun setEffortFor(profile: String, v: String) = wr("effort:$profile", v)
+    override fun historyTurns(): Int = rd("historyTurns")?.toIntOrNull() ?: 5
+    override fun setHistoryTurns(v: Int) = wr("historyTurns", v.toString())
     override fun sessionModel(id: String): String? = rd("sm:$id")
     override fun setSessionModel(id: String, v: String) = wr("sm:$id", v)
     override fun sessionEffort(id: String): String? = rd("se:$id")

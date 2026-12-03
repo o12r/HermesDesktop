@@ -24,4 +24,12 @@
     <string name="desk_tray_quit">退出</string>
     <string name="desk_tray_tooltip">Hermes</string>
     <string name="desk_next_phase">会话、聊天和设置页面将在下一阶段加入。</string>
+    <string name="desk_search_sessions">搜索会话</string>
+    <string name="export_done">已导出到 %s</string>
+    <string name="drop_files_here">将文件拖到此处附加</string>
+    <string name="attach_file">附加文件</string>
+    <string name="remove">移除</string>
+    <string name="open">打开</string>
+    <string name="tool_steps">工具步骤</string>
+    <string name="media_attachment">媒体附件</string>
 </resources>

@@ -1,9 +1,14 @@
 package dev.oscar.hermes.desktop
 
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -24,7 +29,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,6 +53,12 @@ class DesktopUi(initialTheme: String) {
     var theme by mutableStateOf(initialTheme)
     /** Bumped after host list edits so the screen recomposes. */
     var hostRevision by mutableStateOf(0)
+    /** Settings replaces the chat pane while true. */
+    var showSettings by mutableStateOf(false)
+    /** Width of the sessions pane; dragged by the split handle, saved with the window geometry. */
+    var sessionsWidth by mutableStateOf(320.dp)
+    /** Bumped when the language changes so every string is re-read. */
+    var langRevision by mutableStateOf(0)
 }
 
 /** Windows "Apps use light theme" registry value. Missing or unreadable = dark. */
@@ -79,62 +92,69 @@ fun HermesTheme(mode: String, content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = scheme, content = content)
 }
 
+/**
+ * Window shell: top bar, then the sessions pane (resizable) beside the chat pane. Settings replaces the
+ * right pane. Pairing prompts are shown here so they appear whatever pane is open.
+ */
 @Composable
 fun AppRoot(hub: ChatController, platform: DesktopPlatform, store: DesktopStore, ui: DesktopUi) {
     LaunchedEffect(ui.windowVisible) { platform.visible = ui.windowVisible }
-    HermesTheme(ui.theme) {
-        Surface(Modifier.fillMaxSize()) { HostsScreen(hub, platform, store, ui) }
+    // Re-evaluated when the language changes so platform.string() results refresh.
+    key(ui.langRevision) {
+        HermesTheme(ui.theme) {
+            Surface(Modifier.fillMaxSize()) {
+                Column(Modifier.fillMaxSize()) {
+                    TopBar(platform, ui)
+                    Row(Modifier.fillMaxSize().weight(1f)) {
+                        Box(Modifier.width(ui.sessionsWidth).fillMaxHeight()) {
+                            SessionsPane(hub) { ui.showSettings = false }
+                        }
+                        SplitHandle(ui)
+                        Box(Modifier.weight(1f).fillMaxHeight()) {
+                            if (ui.showSettings) SettingsScreen(hub, platform, store, ui)
+                            else ChatPane(hub)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    hub.conn.pendingPair?.let { p ->
+        PairChoiceDialog(hub, platform, p) { ui.hostRevision++ }
     }
 }
 
 @Composable
-fun HostsScreen(hub: ChatController, platform: DesktopPlatform, store: DesktopStore, ui: DesktopUi) {
-    val conn = hub.conn
-    val revision = ui.hostRevision   // read so host edits recompose this screen
-    val hosts = remember(revision) { conn.registry.hosts() }
-    val active = hub.activeHostId()
-    var showAdd by remember { mutableStateOf(false) }
-
-    Column(
-        Modifier.fillMaxSize().padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+private fun TopBar(platform: DesktopPlatform, ui: DesktopUi) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(platform.string("desk_hosts"), style = MaterialTheme.typography.headlineSmall)
-            Spacer(Modifier.weight(1f))
-            ThemePicker(store, platform, ui)
-            Spacer(Modifier.width(12.dp))
-            Button(onClick = { showAdd = true }) { Text(platform.string("desk_add_host")) }
-        }
-        conn.notice?.let { key ->
-            Text(platform.string(key), color = MaterialTheme.colorScheme.primary)
-        }
-        if (hosts.isEmpty()) {
-            Text(platform.string("desk_no_hosts"))
-        } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(hosts, key = { it.id }) { h -> HostRow(h, isActive = h.id == active, platform = platform) }
-            }
-        }
+        Text(platform.string("app_name"), style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.weight(1f))
-        Text(platform.string("desk_next_phase"), style = MaterialTheme.typography.bodySmall)
+        if (ui.showSettings) {
+            TextButton(onClick = { ui.showSettings = false }) { Text(platform.string("back")) }
+        } else {
+            TextButton(onClick = { ui.showSettings = true }) { Text(platform.string("settings")) }
+        }
     }
+}
 
-    if (showAdd) {
-        AddHostDialog(
-            platform = platform,
-            onDismiss = { showAdd = false },
-            onSubmit = { url, key ->
-                // Applied at once for a new or already-known key; otherwise conn.pendingPair asks the user.
-                conn.requestPair(url, "", key)
-                ui.hostRevision++
-                showAdd = false
-            },
-        )
-    }
-    conn.pendingPair?.let { p ->
-        PairChoiceDialog(hub, platform, p) { ui.hostRevision++ }
-    }
+/** Drag handle between the sessions and chat panes; sets [DesktopUi.sessionsWidth] (persisted on close). */
+@Composable
+private fun SplitHandle(ui: DesktopUi) {
+    val density = LocalDensity.current
+    Box(
+        Modifier
+            .width(6.dp)
+            .fillMaxHeight()
+            .draggable(
+                orientation = Orientation.Horizontal,
+                state = rememberDraggableState { delta ->
+                    ui.sessionsWidth = (ui.sessionsWidth + with(density) { delta.toDp() }).coerceIn(240.dp, 560.dp)
+                },
+            ),
+    )
 }
 
 @Composable

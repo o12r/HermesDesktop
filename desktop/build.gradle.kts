@@ -16,6 +16,8 @@ dependencies {
     implementation(compose.desktop.currentOs)
     implementation(compose.runtime)
     implementation(compose.material3)
+    implementation("org.jetbrains.compose.material:material-icons-extended:1.7.3")
+    implementation("com.mikepenz:multiplatform-markdown-renderer-m3:0.46.0")
 
     // :shared declares these as implementation()/compileOnly(), so the desktop module adds them itself.
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")

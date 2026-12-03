@@ -24,4 +24,12 @@
     <string name="desk_tray_quit">Quit</string>
     <string name="desk_tray_tooltip">Hermes</string>
     <string name="desk_next_phase">Sessions, chat and settings pages come in the next phase.</string>
+    <string name="desk_search_sessions">Search sessions</string>
+    <string name="export_done">Exported to %s</string>
+    <string name="drop_files_here">Drop files here to attach</string>
+    <string name="attach_file">Attach file</string>
+    <string name="remove">Remove</string>
+    <string name="open">Open</string>
+    <string name="tool_steps">Tool steps</string>
+    <string name="media_attachment">Media attachment</string>
 </resources>
