@@ -3,11 +3,9 @@
 <resources>
     <string name="app_name">Hermes</string>
     <string name="desk_hosts">主机</string>
-    <string name="desk_no_hosts">还没有主机。请输入配对地址和 API 密钥来添加一台。</string>
+    <string name="desk_no_hosts">还没有主机。请粘贴电脑上的配对链接。</string>
     <string name="desk_add_host">添加主机</string>
     <string name="desk_pair_title">与电脑配对</string>
-    <string name="desk_pair_url">配对地址，例如 http://host:8765</string>
-    <string name="desk_pair_key">API 密钥</string>
     <string name="desk_save">添加</string>
     <string name="desk_cancel">取消</string>
     <string name="desk_pair_replace_title">密钥已被使用</string>
@@ -32,4 +30,6 @@
     <string name="open">打开</string>
     <string name="tool_steps">工具步骤</string>
     <string name="media_attachment">媒体附件</string>
+    <string name="desk_pair_link">配对链接 (hermes://pair?v=2…)</string>
+    <string name="desk_pair_button">配对</string>
 </resources>

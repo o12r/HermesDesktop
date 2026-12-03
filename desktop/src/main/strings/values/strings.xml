@@ -3,11 +3,9 @@
 <resources>
     <string name="app_name">Hermes</string>
     <string name="desk_hosts">Hosts</string>
-    <string name="desk_no_hosts">No hosts yet. Add one with its pairing address and API key.</string>
+    <string name="desk_no_hosts">No hosts yet. Paste a pairing link from the PC.</string>
     <string name="desk_add_host">Add host</string>
     <string name="desk_pair_title">Pair with a PC</string>
-    <string name="desk_pair_url">Pairing address, e.g. http://host:8765</string>
-    <string name="desk_pair_key">API key</string>
     <string name="desk_save">Add</string>
     <string name="desk_cancel">Cancel</string>
     <string name="desk_pair_replace_title">Key already in use</string>
@@ -32,4 +30,6 @@
     <string name="open">Open</string>
     <string name="tool_steps">Tool steps</string>
     <string name="media_attachment">Media attachment</string>
+    <string name="desk_pair_link">Pairing link (hermes://pair?v=2…)</string>
+    <string name="desk_pair_button">Pair</string>
 </resources>

@@ -10,7 +10,6 @@ import dev.oscar.hermes.ChatController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.io.File
 
@@ -50,20 +49,8 @@ fun main() {
     val platform = DesktopPlatform(store, dataDir) { title, text -> DesktopTray.notify(title, text) }
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     // All chat, pairing and host logic lives in :shared. The desktop only supplies Platform and Store.
-    // ChatController's init runs the startup sequence only when the legacy store.hasKey is true.
+    // ChatController's init runs the startup sequence when store.paired.
     val hub = ChatController(store, platform, scope, Dispatchers.Main)
-    // Hosts paired on this PC carry their own keys, so hasKey can be false. Run the same sequence
-    // ChatController.init runs for a keyed store, so hosts connect and sessions load.
-    if (!store.hasKey && hub.conn.registry.hosts().any { it.apiKey.isNotBlank() }) {
-        hub.conn.syncHosts()
-        hub.conn.startAll()
-        hub.refreshAll()
-        scope.launch {
-            hub.conn.pickRelay()
-            hub.conn.refreshSessions()
-            hub.proj.loadMeta()
-        }
-    }
 
     val prefs = WindowPrefs(File(dataDir, "window.json"))
     val saved = prefs.load()

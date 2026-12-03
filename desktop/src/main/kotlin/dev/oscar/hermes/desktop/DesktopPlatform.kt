@@ -56,6 +56,10 @@ class DesktopPlatform(
         System.err.println("[$tag] $msg")
     }
 
+    override fun platformName(): String = "windows"
+
+    override fun deviceName(): String = System.getenv("COMPUTERNAME")?.takeIf { it.isNotBlank() } ?: "Windows PC"
+
     override fun string(key: String, vararg a: Any): String {
         val tpl = strings().getProperty(key) ?: return key
         return if (a.isEmpty()) tpl else String.format(tpl, *a)

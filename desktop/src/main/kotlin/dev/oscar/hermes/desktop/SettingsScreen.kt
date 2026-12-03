@@ -83,11 +83,11 @@ private fun HostsSection(hub: ChatController, platform: DesktopPlatform, ui: Des
         AddHostDialog(
             platform = platform,
             onDismiss = { showAdd = false },
-            onSubmit = { url, key ->
-                // Applied at once for a new or already-known key; otherwise conn.pendingPair asks the user.
-                conn.requestPair(url, "", key)
+            onSubmit = { text ->
+                // Null = paired, or conn.pendingPair now asks the user; else a string key to show.
+                val err = conn.pairFromLink(text)
                 ui.hostRevision++
-                showAdd = false
+                err
             },
         )
     }

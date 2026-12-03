@@ -14,7 +14,7 @@ import java.util.UUID
 /**
  * Desktop [Store].
  * Plain settings and caches live in `<dir>/store.json`.
- * Secrets (API keys and the host list, which holds keys) live in `<dir>/secrets.dpapi`, encrypted with
+ * Secrets (the host list, which holds the per-device tokens) live in `<dir>/secrets.dpapi`, encrypted with
  * Windows DPAPI for the current Windows user (Crypt32 CryptProtectData, via JNA). Nothing secret is written in clear.
  */
 class DesktopStore(dir: File) : Store {
@@ -90,34 +90,11 @@ class DesktopStore(dir: File) : Store {
     fun deviceId(): String = rd("deviceId") ?: UUID.randomUUID().toString().also { wr("deviceId", it) }
 
     // ---- Store: connection ----
-    override var profile: String
-        get() = rd("profile") ?: "default"
-        set(v) = wr("profile", v)
-    override var relayUrl: String
-        get() = rd("relayUrl").orEmpty()
-        set(v) = wr("relayUrl", v)
-    override var lanUrl: String
-        get() = rd("lanUrl").orEmpty()
-        set(v) = wr("lanUrl", v)
-    override var servers: List<String>
-        get() = gList("servers")
-        set(v) = wList("servers", v)
     override var allowLan: Boolean
         get() = rd("allowLan")?.toBoolean() ?: false
         set(v) = wr("allowLan", v.toString())
-    override var apiKey: String?
-        get() = secret["apiKey"]
-        set(v) = wr("apiKey", v)
-    // True when the legacy key or any paired host carries a key (hosts keep their own keys).
-    override val hasKey: Boolean
-        get() = !apiKey.isNullOrBlank() || (Host.listFromJson(hostsJson)?.any { it.apiKey.isNotBlank() } == true)
-    override var activeRelay: String?
-        get() = rd("activeRelay")
-        set(v) = wr("activeRelay", v)
-    override fun relayBase(): String = activeRelay?.takeIf { it.isNotBlank() } ?: servers.firstOrNull() ?: relayUrl
-    override var hotfixRelay: String?
-        get() = rd("hotfixRelay")
-        set(v) = wr("hotfixRelay", v)
+    override val paired: Boolean
+        get() = Host.listFromJson(hostsJson)?.any { it.apiKey.isNotBlank() } == true
 
     // ---- Store: appearance and behaviour ----
     override var clock: String
@@ -139,26 +116,12 @@ class DesktopStore(dir: File) : Store {
         get() = rd("lastUpdateCheck")?.toLongOrNull() ?: 0L
         set(v) = wr("lastUpdateCheck", v.toString())
 
-    // ---- Store: global profile list ----
-    override var profileCache: List<Pair<String, String>>
-        get() = gPairs("profileCache")
-        set(v) = wPairs("profileCache", v)
-    override var profileOrder: List<String>
-        get() = gList("profileOrder")
-        set(v) = wList("profileOrder", v)
-
-    // ---- Store: legacy per-profile caches ----
-    override fun snap(profile: String): String? = rd("snap:$profile")
-    override fun setSnap(profile: String, json: String) = wr("snap:$profile", json)
-    override fun ctxCache(profile: String): String? = rd("ctx:$profile")
-    override fun setCtxCache(profile: String, json: String) = wr("ctx:$profile", json)
-
     // ---- Store: media and inbox bookkeeping ----
     override fun mediaDone(key: String): Boolean = rd("media:$key") != null
     override fun markMedia(key: String) = wr("media:$key", "1")
     override fun unmarkMedia(key: String) = wr("media:$key", null)
-    override fun inboxSeen(key: String): Boolean = rd("inbox:$key") != null
-    override fun markInboxSeen(key: String) = wr("inbox:$key", "1")
+    override fun inboxSeen(hostId: String, key: String): Boolean = rd("inbox:$hostId:$key") != null
+    override fun markInboxSeen(hostId: String, key: String) = wr("inbox:$hostId:$key", "1")
 
     // ---- Store: reply statistics (per session, text -> per-chunk timings) ----
     override fun replyStat(sid: String, text: String): List<Float?>? {
@@ -178,10 +141,10 @@ class DesktopStore(dir: File) : Store {
     }
 
     // ---- Store: models and effort ----
-    override fun modelFor(profile: String): String = rd("model:$profile").orEmpty()
-    override fun setModelFor(profile: String, v: String) = wr("model:$profile", v)
-    override fun effortFor(profile: String): String = rd("effort:$profile").orEmpty()
-    override fun setEffortFor(profile: String, v: String) = wr("effort:$profile", v)
+    override fun modelFor(hostId: String): String = rd("model:$hostId").orEmpty()
+    override fun setModelFor(hostId: String, v: String) = wr("model:$hostId", v)
+    override fun effortFor(hostId: String): String = rd("effort:$hostId").orEmpty()
+    override fun setEffortFor(hostId: String, v: String) = wr("effort:$hostId", v)
     override fun historyTurns(): Int = rd("historyTurns")?.toIntOrNull() ?: 5
     override fun setHistoryTurns(v: Int) = wr("historyTurns", v.toString())
     override fun sessionModel(id: String): String? = rd("sm:$id")
@@ -222,8 +185,6 @@ class DesktopStore(dir: File) : Store {
     override fun setProfileOrder(hostId: String, v: List<String>) = wList("po:$hostId", v)
     override fun profileCache(hostId: String): List<Pair<String, String>> = gPairs("pc:$hostId")
     override fun setProfileCache(hostId: String, v: List<Pair<String, String>>) = wPairs("pc:$hostId", v)
-    override fun pinnedSessionKeys(hostId: String): List<String> = gList("psk:$hostId")
-    override fun setPinnedSessionKeys(hostId: String, keys: List<String>) = wList("psk:$hostId", keys)
     override fun pinnedSessions(): List<SessionRef> {
         val a = arr("pinnedSessions")
         return List(a.length()) { i ->
@@ -248,6 +209,6 @@ class DesktopStore(dir: File) : Store {
 
     companion object {
         /** Keys stored in the DPAPI-encrypted file. */
-        private val SECRET_KEYS = setOf("apiKey", "hostsJson")
+        private val SECRET_KEYS = setOf("hostsJson")
     }
 }

@@ -35,7 +35,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -194,36 +196,38 @@ fun HostRow(h: Host, isActive: Boolean, platform: DesktopPlatform) {
 }
 
 @Composable
-fun AddHostDialog(platform: DesktopPlatform, onDismiss: () -> Unit, onSubmit: (String, String) -> Unit) {
-    var url by remember { mutableStateOf("") }
-    var key by remember { mutableStateOf("") }
+fun AddHostDialog(platform: DesktopPlatform, onDismiss: () -> Unit, onSubmit: suspend (String) -> String?) {
+    var link by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(platform.string("desk_pair_title")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
-                    value = url,
-                    onValueChange = { url = it },
-                    label = { Text(platform.string("desk_pair_url")) },
+                    value = link,
+                    onValueChange = { link = it; error = null },
+                    label = { Text(platform.string("desk_pair_link")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
-                    value = key,
-                    onValueChange = { key = it },
-                    label = { Text(platform.string("desk_pair_key")) },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                error?.let { Text(platform.string(it), color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
             TextButton(
-                enabled = url.isNotBlank() && key.isNotBlank(),
-                onClick = { onSubmit(url.trim(), key.trim()) },
-            ) { Text(platform.string("desk_save")) }
+                enabled = link.isNotBlank() && !busy,
+                onClick = {
+                    busy = true
+                    scope.launch {
+                        val err = onSubmit(link.trim())
+                        busy = false
+                        if (err == null) onDismiss() else error = err
+                    }
+                },
+            ) { Text(platform.string("desk_pair_button")) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(platform.string("desk_cancel")) } },
     )
@@ -245,7 +249,7 @@ fun PairChoiceDialog(
         },
         text = {
             Text(
-                if (target != null) platform.string("desk_pair_replace_text", target.name.ifBlank { p.url })
+                if (target != null) platform.string("desk_pair_replace_text", target.name.ifBlank { p.addresses.first() })
                 else platform.string("desk_pair_new_text"),
             )
         },
