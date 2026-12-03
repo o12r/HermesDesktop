@@ -1,5 +1,9 @@
 package dev.oscar.hermes.desktop
 
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -145,29 +149,50 @@ internal fun ApprovalCard(hub: ChatController, a: Approval) {
 }
 
 /**
- * Clarify questions from the PC. Single choice per question; Submit sends all answers, Cancel sends null.
- * Multi-select questions are shown as single choice (gap: see report).
+ * Clarify questions from the PC, mirroring the phone dialog: single-select = radio rows, multi-select = checkbox rows,
+ * plus a free-text "Other" field per question (open-ended questions get the text field only).
+ * Submit sends one answer per question (multi-select = JSON array of labels); Skip sends null.
  */
 @Composable
 internal fun ClarifyCard(hub: ChatController, cl: Clarify) {
-    val picked = remember(cl.reqId) { mutableStateMapOf<String, String>() }
+    val answers = remember(cl.reqId) { mutableStateMapOf<String, String>() }
     Surface(color = MaterialTheme.colorScheme.tertiaryContainer, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(hub.s("hermes_asks"), style = MaterialTheme.typography.titleSmall)
             cl.questions.forEach { q ->
                 Text(q.question, style = MaterialTheme.typography.bodyMedium)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (q.multi) {
+                    Text(hub.s("pick_any"), style = MaterialTheme.typography.labelSmall)
                     q.choices.forEach { ch ->
-                        val sel = picked[q.qid] == ch
-                        if (sel) Button(onClick = { picked[q.qid] = ch }) { Text(ch) }
-                        else OutlinedButton(onClick = { picked[q.qid] = ch }) { Text(ch) }
+                        val key = q.qid + "\u0000" + ch
+                        val on = answers[key] == "1"
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { answers[key] = if (on) "" else "1" }) {
+                            Checkbox(checked = on, onCheckedChange = { answers[key] = if (it) "1" else "" }); Text(ch)
+                        }
                     }
+                    OutlinedTextField(answers[q.qid] ?: "", { answers[q.qid] = it },
+                        placeholder = { Text(hub.s("other")) }, modifier = Modifier.fillMaxWidth())
+                } else {
+                    q.choices.forEach { ch ->
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { answers[q.qid] = ch }) {
+                            RadioButton(selected = answers[q.qid] == ch, onClick = { answers[q.qid] = ch }); Text(ch)
+                        }
+                    }
+                    OutlinedTextField(if (q.choices.contains(answers[q.qid])) "" else answers[q.qid] ?: "", { answers[q.qid] = it },
+                        placeholder = { Text(hub.s(if (q.choices.isEmpty()) "answer" else "other")) }, modifier = Modifier.fillMaxWidth())
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Button(onClick = { hub.msg.answerClarify(picked.toMap()) },
-                    enabled = cl.questions.all { picked.containsKey(it.qid) }) { Text(hub.s("submit")) }
-                TextButton(onClick = { hub.msg.answerClarify(null) }) { Text(hub.s("cancel")) }
+                Button(onClick = {
+                    hub.msg.answerClarify(cl.questions.associate { q ->
+                        q.qid to if (!q.multi) (answers[q.qid] ?: "") else {
+                            val picked = q.choices.filter { answers[q.qid + "\u0000" + it] == "1" } +
+                                listOfNotNull(answers[q.qid]?.trim()?.ifBlank { null })
+                            if (picked.isEmpty()) "" else org.json.JSONArray(picked).toString()
+                        }
+                    })
+                }) { Text(hub.s("submit")) }
+                TextButton(onClick = { hub.msg.answerClarify(null) }) { Text(hub.s("skip")) }
             }
         }
     }
