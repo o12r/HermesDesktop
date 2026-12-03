@@ -69,4 +69,13 @@
     <string name="desk_set_pc_settings">PC settings (per host)</string>
     <string name="desk_apply_all_hosts">Apply to all hosts</string>
     <string name="desk_apply_all_hosts_hint">"Apply to all" writes this form to every profile of every host.</string>
+    <!-- agent screen -->
+    <string name="desk_as_title">Agent screen resolution</string>
+    <string name="desk_as_hint">Resolution and refresh rate of this chat\'s PC agent screen. Windows on it are moved back; the choice is remembered per chat. The driver may refuse some modes.</string>
+    <string name="desk_as_current">Current: %s</string>
+    <string name="desk_as_off">agent screen is off</string>
+    <string name="desk_as_w">Width</string>
+    <string name="desk_as_h">Height</string>
+    <string name="desk_as_apply">Apply</string>
+    <string name="desk_as_range">Width 320–7680, height 240–4320, 1–500 Hz.</string>
 </resources>

@@ -42,6 +42,7 @@ fun PcScreen(hub: ChatController, platform: DesktopPlatform, ui: DesktopUi) {
         }
         PcStatsPanel(hub, hostId)
         PcRestartCard(hub, hostId)
+        AgentScreenSection(hub, platform)
         HorizontalDivider()
         PcInboxPanel(hub, hostId)
         HorizontalDivider()

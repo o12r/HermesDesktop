@@ -69,4 +69,13 @@
     <string name="desk_set_pc_settings">电脑设置（按主机）</string>
     <string name="desk_apply_all_hosts">应用到所有主机</string>
     <string name="desk_apply_all_hosts_hint">“应用到全部”会把此表单写入每台主机的每个配置。</string>
+    <!-- agent screen -->
+    <string name="desk_as_title">代理屏幕分辨率</string>
+    <string name="desk_as_hint">此聊天的 PC 代理屏幕的分辨率和刷新率。屏幕上的窗口会被移回原位；设置按聊天记住。驱动可能拒绝部分模式。</string>
+    <string name="desk_as_current">当前：%s</string>
+    <string name="desk_as_off">代理屏幕已关闭</string>
+    <string name="desk_as_w">宽</string>
+    <string name="desk_as_h">高</string>
+    <string name="desk_as_apply">应用</string>
+    <string name="desk_as_range">宽 320–7680，高 240–4320，1–500 Hz。</string>
 </resources>
