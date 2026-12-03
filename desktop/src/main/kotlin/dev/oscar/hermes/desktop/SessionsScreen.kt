@@ -326,20 +326,23 @@ fun SessionsPane(hub: ChatController, onOpenChat: () -> Unit) {
     LaunchedEffect(creating) { creating?.let { hub.pc.loadPcHome(it.hid) } }
 
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (selMode) {
-                IconButton(onClick = { selMode = false; sel = emptySet() }) { Icon(Icons.Filled.Close, null) }
-                Text(hub.tr("n_selected", "%d selected", pickedOf(selHp ?: HP("", "")).size), style = MaterialTheme.typography.titleMedium)
-            }
-            OutlinedTextField(
-                value = query, onValueChange = { query = it }, singleLine = true,
-                modifier = Modifier.weight(1f),
-                placeholder = { Text(hub.tr("desk_search_sessions", "Search sessions")) },
-                leadingIcon = { Icon(Icons.Filled.Search, null) },
-            )
+        // Search gets the full pane width; actions sit on their own row so nothing squashes or wraps.
+        OutlinedTextField(
+            value = query, onValueChange = { query = it }, singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text(hub.tr("desk_search_sessions", "Search sessions"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            leadingIcon = { Icon(Icons.Filled.Search, null) },
+            trailingIcon = if (query.isNotEmpty()) ({
+                IconButton(onClick = { query = "" }) { Icon(Icons.Filled.Close, hub.tr("clear", "Clear")) }
+            }) else null,
+        )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             if (selMode) {
                 val hp = selHp
                 val n = if (hp != null) pickedOf(hp).size else 0
+                IconButton(onClick = { selMode = false; sel = emptySet() }) { Icon(Icons.Filled.Close, null) }
+                Text(hub.tr("n_selected", "%d selected", n), style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 IconButton(onClick = { selHp?.let { movingMany = it } }, enabled = n > 0) {
                     Icon(Icons.Filled.Folder, hub.tr("move_to_project", "Move to project"))
                 }
@@ -347,13 +350,14 @@ fun SessionsPane(hub: ChatController, onOpenChat: () -> Unit) {
                     Icon(Icons.Filled.Delete, hub.tr("delete", "Delete"))
                 }
             } else {
-                IconButton(onClick = { hub.refreshAll(); hub.conn.refreshSessions() }) {
-                    Icon(Icons.Filled.Refresh, hub.tr("refresh", "Refresh"))
-                }
-                Button(onClick = { newChat() }) {
+                Button(onClick = { newChat() }, modifier = Modifier.weight(1f, fill = false)) {
                     Icon(Icons.Filled.Add, null)
                     Spacer(Modifier.width(6.dp))
-                    Text(newChatLabel(hub, fab))
+                    Text(newChatLabel(hub, fab), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                }
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = { hub.refreshAll(); hub.conn.refreshSessions() }) {
+                    Icon(Icons.Filled.Refresh, hub.tr("refresh", "Refresh"))
                 }
             }
         }
