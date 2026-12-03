@@ -62,7 +62,9 @@ class DesktopPlatform(
 
     override fun string(key: String, vararg a: Any): String {
         val tpl = strings().getProperty(key) ?: return key
-        return if (a.isEmpty()) tpl else String.format(tpl, *a)
+        return if (a.isEmpty()) tpl else try { String.format(tpl, *a) } catch (e: java.util.IllegalFormatException) {
+            log("strings", "bad args for $key: ${e.message}"); tpl
+        }
     }
 
     override fun alert(

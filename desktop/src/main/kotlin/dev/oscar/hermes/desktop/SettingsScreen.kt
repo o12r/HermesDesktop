@@ -348,7 +348,7 @@ private fun AboutSection(platform: DesktopPlatform) {
     var busy by remember { mutableStateOf(false) }
     val updater = platform.updater
 
-    SectionTitle(platform.string("about_version", updater.currentName, updater.currentCode.toString()))
+    SectionTitle(platform.string("desk_about_version", updater.currentName, updater.currentCode))
     Text(platform.string("about_text"), style = MaterialTheme.typography.bodySmall)
     Row(verticalAlignment = Alignment.CenterVertically) {
         Button(enabled = !busy, onClick = {
