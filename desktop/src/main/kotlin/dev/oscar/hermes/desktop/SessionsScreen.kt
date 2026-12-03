@@ -127,7 +127,7 @@ private fun visibleSession(s: Session): Boolean = s.source !in hiddenSources
 
 private fun selKey(hp: HP, id: String) = "${hp.hid}|${hp.prof}|$id"
 
-private fun fmtTok(n: Long): String = when {
+internal fun fmtTok(n: Long): String = when {
     n >= 1_000_000 -> String.format(java.util.Locale.US, "%.1fM", n / 1_000_000.0).replace(".0M", "M")
     n >= 1_000 -> String.format(java.util.Locale.US, "%.1fk", n / 1_000.0).replace(".0k", "k")
     else -> n.toString()

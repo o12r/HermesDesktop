@@ -24,6 +24,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -31,6 +37,8 @@ import dev.oscar.hermes.Approval
 import dev.oscar.hermes.Chat
 import dev.oscar.hermes.ChatController
 import dev.oscar.hermes.Clarify
+import dev.oscar.hermes.Formats
+import dev.oscar.hermes.Internal
 import dev.oscar.hermes.Step
 import dev.oscar.hermes.TaskInfo
 import dev.oscar.hermes.UiMsg
@@ -56,6 +64,10 @@ private fun Bubble(hub: ChatController, c: Chat, m: UiMsg) {
     val hasMedia = lines.any { it.trim().startsWith("MEDIA:") }
     val body = lines.filterNot { ln -> ln.trim().let { it.startsWith("FILE:") || it.startsWith("MEDIA:") } }.joinToString("\n").trim()
 
+    // Image files the message points at (FILE:/MEDIA: lines) show as thumbnails; click to zoom.
+    val images = remember(m.text) {
+        (files + Internal.mediaPaths(m.text)).distinct().mapNotNull { localImage(it) }
+    }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (user) Arrangement.End else Arrangement.Start) {
         Surface(
             color = if (user) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
@@ -73,10 +85,8 @@ private fun Bubble(hub: ChatController, c: Chat, m: UiMsg) {
                 if (m.tools.isNotEmpty()) m.tools.forEach {
                     Text("› $it", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (m.failed) Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("!", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelLarge)
-                    TextButton(onClick = { m.resend?.let { hub.msg.sendMessage(it, emptyList(), c) } }) { Text(hub.s("resend")) }
-                }
+                images.forEach { ImageThumb(it) }
+                if (m.failed) FailedActions(hub, c, m) else MessageActions(hub, c, m)
             }
         }
     }
@@ -197,3 +207,63 @@ internal fun ClarifyCard(hub: ChatController, cl: Clarify) {
         }
     }
 }
+
+/** Unsent message: red "Not sent" with resend / edit / delete (port of the phone's FailedActions). */
+@Composable
+private fun FailedActions(hub: ChatController, c: Chat, m: UiMsg) {
+    var menu by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { menu = true }) {
+            Text("! " + hub.s("send_failed"), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)
+        }
+        DropdownMenu(menu, { menu = false }) {
+            DropdownMenuItem(text = { Text(hub.s("resend")) }, enabled = !c.streaming, onClick = { menu = false; hub.msg.resendFailed(m) })
+            DropdownMenuItem(text = { Text(hub.s("edit")) }, enabled = !c.streaming, onClick = { menu = false; editing = true })
+            DropdownMenuItem(text = { Text(hub.s("delete")) }, onClick = { menu = false; hub.msg.deleteFailed(m) })
+        }
+    }
+    if (editing) {
+        var t by remember { mutableStateOf(m.resend ?: m.text) }
+        AlertDialog(onDismissRequest = { editing = false }, title = { Text(hub.s("edit_message")) },
+            text = { OutlinedTextField(t, { t = it }, Modifier.fillMaxWidth(), maxLines = 10) },
+            confirmButton = { Button(onClick = { editing = false; hub.msg.editFailed(m, t) }, enabled = t.isNotBlank()) { Text(hub.s("send")) } },
+            dismissButton = { TextButton(onClick = { editing = false }) { Text(hub.s("cancel")) } })
+    }
+}
+
+/** Time + token stats, then copy / edit (own messages) / branch from here; edit and branch need the stored row id. */
+@Composable
+private fun MessageActions(hub: ChatController, c: Chat, m: UiMsg) {
+    val clip = LocalClipboardManager.current
+    var editing by remember { mutableStateOf(false) }
+    var copied by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        val dim = MaterialTheme.colorScheme.onSurfaceVariant
+        if (m.ts > 0) Text(Formats.fmtTime(m.ts), maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall, color = dim)
+        if (m.tokIn != null || m.tokOut != null) Text(
+            listOfNotNull(m.prefillTps?.let { "prefill " + fmtSpeed(it) }, m.genTps?.let { "generation " + fmtSpeed(it) },
+                fmtTok((m.tokIn ?: 0) + (m.tokOut ?: 0)) + " tokens").joinToString(" · "),
+            maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall, color = dim, modifier = Modifier.padding(start = 8.dp))
+        androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+        TextButton(onClick = { clip.setText(AnnotatedString(Internal.stripMedia(m.text))); copied = true }) {
+            Text(hub.s(if (copied) "copied" else "copy"), style = MaterialTheme.typography.labelSmall)
+        }
+        if (m.id != null && !c.streaming) {
+            if (m.role == "user") TextButton(onClick = { editing = true }) { Text(hub.s("edit"), style = MaterialTheme.typography.labelSmall) }
+            TextButton(onClick = { hub.msg.branchFrom(m) }) { Text(hub.s("branch"), style = MaterialTheme.typography.labelSmall) }
+        }
+    }
+    if (editing) {
+        var t by remember { mutableStateOf(m.text) }
+        AlertDialog(onDismissRequest = { editing = false }, title = { Text(hub.s("edit_message")) },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(hub.s("edit_warning"), style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(t, { t = it }, Modifier.fillMaxWidth(), maxLines = 10) } },
+            confirmButton = { Button(onClick = { editing = false; hub.msg.editMessage(m, t) }, enabled = t.isNotBlank()) { Text(hub.s("send")) } },
+            dismissButton = { TextButton(onClick = { editing = false }) { Text(hub.s("cancel")) } })
+    }
+}
+
+private fun fmtSpeed(v: Float): String =
+    (if (v >= 1000f) String.format(java.util.Locale.US, "%.1fk", v / 1000f).replace(".0k", "k") else v.toInt().toString()) + " t/s"
