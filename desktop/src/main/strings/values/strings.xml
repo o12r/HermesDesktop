@@ -33,4 +33,6 @@
     <string name="desk_pair_link">Pairing link (hermes://pair?v=2…)</string>
     <string name="desk_pair_button">Pair</string>
     <string name="desk_about_version">Hermes Desktop %1$s (%2$d)</string>
+    <string name="desk_pc_soon">PC page: coming soon.</string>
+    <string name="desk_admin_soon">Admin page: coming soon.</string>
 </resources>

@@ -15,6 +15,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.filled.Computer
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -55,8 +70,8 @@ class DesktopUi(initialTheme: String) {
     var theme by mutableStateOf(initialTheme)
     /** Bumped after host list edits so the screen recomposes. */
     var hostRevision by mutableStateOf(0)
-    /** Settings replaces the chat pane while true. */
-    var showSettings by mutableStateOf(false)
+    /** Selected navigation-rail page (not persisted). */
+    var page by mutableStateOf(DesktopPage.Chat)
     /** Width of the sessions pane; dragged by the split handle, saved with the window geometry. */
     var sessionsWidth by mutableStateOf(320.dp)
     /** Bumped when the language changes so every string is re-read. */
@@ -105,17 +120,28 @@ fun AppRoot(hub: ChatController, platform: DesktopPlatform, store: DesktopStore,
     key(ui.langRevision) {
         HermesTheme(ui.theme) {
             Surface(Modifier.fillMaxSize()) {
-                Column(Modifier.fillMaxSize()) {
-                    TopBar(platform, ui)
-                    Row(Modifier.fillMaxSize().weight(1f)) {
-                        Box(Modifier.width(ui.sessionsWidth).fillMaxHeight()) {
-                            SessionsPane(hub) { ui.showSettings = false }
+                // Opening a chat from anywhere (sessions, notifications, inbox) lands on the Chat page.
+                LaunchedEffect(hub.cur) { ui.page = DesktopPage.Chat }
+                Row(
+                    Modifier.fillMaxSize().onPreviewKeyEvent { e ->
+                        val idx = if (e.type == KeyEventType.KeyDown && e.isCtrlPressed) {
+                            when (e.key) { Key.One -> 0; Key.Two -> 1; Key.Three -> 2; Key.Four -> 3; else -> -1 }
+                        } else -1
+                        if (idx >= 0) { ui.page = DesktopPage.values()[idx]; true } else false
+                    },
+                ) {
+                    NavRail(hub, ui)
+                    when (ui.page) {
+                        DesktopPage.Chat -> Row(Modifier.fillMaxSize()) {
+                            Box(Modifier.width(ui.sessionsWidth).fillMaxHeight()) {
+                                SessionsPane(hub) { ui.page = DesktopPage.Chat }
+                            }
+                            SplitHandle(ui)
+                            Box(Modifier.weight(1f).fillMaxHeight()) { ChatPane(hub) }
                         }
-                        SplitHandle(ui)
-                        Box(Modifier.weight(1f).fillMaxHeight()) {
-                            if (ui.showSettings) SettingsScreen(hub, platform, store, ui)
-                            else ChatPane(hub)
-                        }
+                        DesktopPage.Pc -> PcScreen(hub, platform, ui)
+                        DesktopPage.Admin -> AdminScreen(hub, platform, ui)
+                        DesktopPage.Settings -> SettingsScreen(hub, platform, store, ui)
                     }
                 }
             }
@@ -126,19 +152,27 @@ fun AppRoot(hub: ChatController, platform: DesktopPlatform, store: DesktopStore,
     }
 }
 
+enum class DesktopPage(val key: String, val fallback: String, val icon: ImageVector) {
+    Chat("chat", "Chat", Icons.Default.Chat),
+    Pc("pc", "PC", Icons.Default.Computer),
+    Admin("admin", "Admin", Icons.Default.AdminPanelSettings),
+    Settings("settings", "Settings", Icons.Default.Settings),
+}
+
 @Composable
-private fun TopBar(platform: DesktopPlatform, ui: DesktopUi) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(platform.string("app_name"), style = MaterialTheme.typography.titleMedium)
+private fun NavRail(hub: ChatController, ui: DesktopUi) {
+    NavigationRail {
         Spacer(Modifier.weight(1f))
-        if (ui.showSettings) {
-            TextButton(onClick = { ui.showSettings = false }) { Text(platform.string("back")) }
-        } else {
-            TextButton(onClick = { ui.showSettings = true }) { Text(platform.string("settings")) }
+        DesktopPage.values().forEach { p ->
+            val label = hub.tr(p.key, p.fallback)
+            NavigationRailItem(
+                selected = ui.page == p,
+                onClick = { ui.page = p },
+                icon = { Icon(p.icon, label) },
+                label = { Text(label) },
+            )
         }
+        Spacer(Modifier.weight(1f))
     }
 }
 

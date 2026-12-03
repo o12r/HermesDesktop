@@ -33,4 +33,6 @@
     <string name="desk_pair_link">配对链接 (hermes://pair?v=2…)</string>
     <string name="desk_pair_button">配对</string>
     <string name="desk_about_version">Hermes 桌面版 %1$s（%2$d）</string>
+    <string name="desk_pc_soon">电脑页面即将推出。</string>
+    <string name="desk_admin_soon">管理页面即将推出。</string>
 </resources>
