@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 桌面端专用字符串。共享键来自 HermesAndroid core/src/main/res/values-zh-rCN。 -->
+<resources>
+    <string name="app_name">Hermes</string>
+    <string name="desk_hosts">主机</string>
+    <string name="desk_no_hosts">还没有主机。请输入配对地址和 API 密钥来添加一台。</string>
+    <string name="desk_add_host">添加主机</string>
+    <string name="desk_pair_title">与电脑配对</string>
+    <string name="desk_pair_url">配对地址，例如 http://host:8765</string>
+    <string name="desk_pair_key">API 密钥</string>
+    <string name="desk_save">添加</string>
+    <string name="desk_cancel">取消</string>
+    <string name="desk_pair_replace_title">密钥已被使用</string>
+    <string name="desk_pair_replace_text">此密钥属于 %1$s。用它替换该主机的密钥，还是添加为新主机？</string>
+    <string name="desk_pair_new_text">将此配对添加为新主机？</string>
+    <string name="desk_pair_new_host">新主机</string>
+    <string name="desk_pair_replace">替换密钥</string>
+    <string name="desk_active">当前地址：%1$s</string>
+    <string name="desk_theme_system">跟随系统</string>
+    <string name="desk_theme_light">浅色</string>
+    <string name="desk_theme_dark">深色</string>
+    <string name="desk_theme_amoled">AMOLED 纯黑</string>
+    <string name="desk_tray_open">打开 Hermes</string>
+    <string name="desk_tray_quit">退出</string>
+    <string name="desk_tray_tooltip">Hermes</string>
+    <string name="desk_next_phase">会话、聊天和设置页面将在下一阶段加入。</string>
+</resources>

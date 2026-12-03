@@ -1,0 +1,27 @@
+# Gradle / build output
+.gradle/
+build/
+**/build/
+*.class
+*.jar.tmp
+
+# Local config and secrets
+local.properties
+*.env
+*.dpapi
+store.json
+store.json.tmp
+store.json.bad
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# Local agent notes (not for the repo)
+AGENTS.md
+
+# Logs / misc
+*.log
+.DS_Store
+Thumbs.db

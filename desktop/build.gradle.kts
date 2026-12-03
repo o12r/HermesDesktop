@@ -1,0 +1,115 @@
+import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+
+plugins {
+    id("org.jetbrains.kotlin.jvm")
+    id("org.jetbrains.kotlin.plugin.compose")
+    id("org.jetbrains.compose")
+}
+
+kotlin {
+    jvmToolchain(21)
+}
+
+dependencies {
+    implementation(project(":shared"))
+
+    implementation(compose.desktop.currentOs)
+    implementation(compose.runtime)
+    implementation(compose.material3)
+
+    // :shared declares these as implementation()/compileOnly(), so the desktop module adds them itself.
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.10.2")   // Dispatchers.Main on desktop
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("org.json:json:20240303")
+
+    // DPAPI (Crypt32Util) and Advapi32Util (theme registry key).
+    implementation("net.java.dev.jna:jna:5.19.1")
+    implementation("net.java.dev.jna:jna-platform:5.19.1")
+}
+
+// :shared brings androidx.compose.runtime:runtime:1.13.0 (jvm). Compose Multiplatform 1.13.0 ships
+// org.jetbrains.compose.runtime built from the same Jetpack 1.13.0 sources with the same packages, so the
+// desktop classpath keeps only one copy: the CMP one. Excluded from the resolved classpaths only.
+// (no exclusion: CMP 1.13 desktop runtime resolves to the androidx.compose.runtime jvm artifacts)
+
+// ---- Localisation ----
+// Generates strings_en.properties and strings_zh_CN.properties at build time from:
+//   1. HermesAndroid/core/src/main/res/values{,-zh-rCN}/strings.xml (single source of truth for shared keys)
+//   2. desktop/src/main/strings/values{,-zh-rCN}/strings.xml (desktop-only keys; they win on a name clash)
+// Nothing is copied by hand, so the desktop cannot drift from the Android strings.
+val stringsOut = layout.buildDirectory.dir("generated/hermes-strings")
+val androidRes = rootProject.file("../HermesAndroid/core/src/main/res")
+val desktopStrings = project.file("src/main/strings")
+
+fun unescapeAndroid(s: String): String = Regex("""\\(.)""").replace(s) { m ->
+    when (val c = m.groupValues[1]) {
+        "n" -> "\n"
+        "t" -> "\t"
+        else -> c
+    }
+}
+
+fun parseAndroidStrings(xml: File): Map<String, String> {
+    val doc = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(xml)
+    val nodes = doc.getElementsByTagName("string")
+    val out = LinkedHashMap<String, String>()
+    for (i in 0 until nodes.length) {
+        val el = nodes.item(i) as org.w3c.dom.Element
+        if (el.getAttribute("translatable") == "false") continue
+        out[el.getAttribute("name")] = unescapeAndroid(el.textContent)
+    }
+    return out
+}
+
+fun propValue(v: String): String {
+    val escaped = v.replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "\\r")
+    // Leading spaces would be trimmed by Properties.load; escape them.
+    return escaped.replace(Regex("^ +")) { "\\u0020".repeat(it.value.length) }
+}
+
+val generateStrings = tasks.register("generateStrings") {
+    inputs.dir(androidRes)
+    inputs.dir(desktopStrings)
+    outputs.dir(stringsOut)
+    doLast {
+        val out = stringsOut.get().asFile
+        out.deleteRecursively()
+        out.mkdirs()
+        val targets = listOf("values" to "strings_en.properties", "values-zh-rCN" to "strings_zh_CN.properties")
+        for ((valuesDir, fileName) in targets) {
+            val table = LinkedHashMap<String, String>()
+            table.putAll(parseAndroidStrings(androidRes.resolve("$valuesDir/strings.xml")))
+            table.putAll(parseAndroidStrings(desktopStrings.resolve("$valuesDir/strings.xml")))
+            val text = table.toSortedMap().entries.joinToString("") { (k, v) -> "$k=${propValue(v)}\n" }
+            out.resolve(fileName).writeText(text, Charsets.UTF_8)
+        }
+    }
+}
+
+sourceSets.named("main") {
+    resources.srcDir(stringsOut)
+}
+
+tasks.named("processResources") {
+    dependsOn(generateStrings)
+}
+
+compose.desktop {
+    application {
+        mainClass = "dev.oscar.hermes.desktop.MainKt"
+        nativeDistributions {
+            targetFormats(TargetFormat.Msi)
+            packageName = "Hermes"
+            // MSI needs a non-zero major version.
+            packageVersion = "1.0.0"
+            vendor = "Hermes"
+            description = "Hermes desktop client for Windows"
+            windows {
+                menuGroup = "Hermes"
+                shortcut = true
+                upgradeUuid = "8a3e5f21-c7d4-4b96-a1e0-5d2f9c6b7e48"
+            }
+        }
+    }
+}

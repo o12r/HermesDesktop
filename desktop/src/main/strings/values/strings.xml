@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Desktop-only strings. Shared keys come from HermesAndroid core/src/main/res/values. -->
+<resources>
+    <string name="app_name">Hermes</string>
+    <string name="desk_hosts">Hosts</string>
+    <string name="desk_no_hosts">No hosts yet. Add one with its pairing address and API key.</string>
+    <string name="desk_add_host">Add host</string>
+    <string name="desk_pair_title">Pair with a PC</string>
+    <string name="desk_pair_url">Pairing address, e.g. http://host:8765</string>
+    <string name="desk_pair_key">API key</string>
+    <string name="desk_save">Add</string>
+    <string name="desk_cancel">Cancel</string>
+    <string name="desk_pair_replace_title">Key already in use</string>
+    <string name="desk_pair_replace_text">This key belongs to %1$s. Replace its key with this one, or add a new host?</string>
+    <string name="desk_pair_new_text">Add this pairing as a new host?</string>
+    <string name="desk_pair_new_host">New host</string>
+    <string name="desk_pair_replace">Replace key</string>
+    <string name="desk_active">Active: %1$s</string>
+    <string name="desk_theme_system">System</string>
+    <string name="desk_theme_light">Light</string>
+    <string name="desk_theme_dark">Dark</string>
+    <string name="desk_theme_amoled">AMOLED black</string>
+    <string name="desk_tray_open">Open Hermes</string>
+    <string name="desk_tray_quit">Quit</string>
+    <string name="desk_tray_tooltip">Hermes</string>
+    <string name="desk_next_phase">Sessions, chat and settings pages come in the next phase.</string>
+</resources>
