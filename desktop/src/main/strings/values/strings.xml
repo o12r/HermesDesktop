@@ -38,4 +38,35 @@
     <string name="desk_open_split">Open split view</string>
     <string name="desk_close_split">Close split</string>
     <string name="desk_close_pane">Close pane</string>
+    <!-- update/hotfix -->
+    <string name="desk_update_bad_download">Downloaded installer is invalid; try again</string>
+    <string name="desk_update_launch_failed">Could not start the installer</string>
+    <!-- pc page -->
+    <string name="desk_pc_inbox">Inbox</string>
+    <string name="desk_pc_inbox_hint">Files the agent sends from this PC appear here and in the chat.</string>
+    <string name="desk_pc_inbox_empty">No files waiting.</string>
+    <string name="desk_pc_inbox_delete_text">The file is removed from the PC\'s outbox. Saved copies are not touched.</string>
+    <string name="desk_pc_drop_hint">Drop files here to upload them to this folder.</string>
+    <string name="desk_pc_open_folder_first">Open a folder first.</string>
+    <!-- admin/settings -->
+    <string name="desk_as_all_hosts">All hosts, all profiles</string>
+    <string name="desk_as_all_profiles_of">All profiles of %1$s</string>
+    <string name="desk_as_install_to">Install to</string>
+    <string name="desk_as_enable_after">Enable after install</string>
+    <string name="desk_as_installed">Installed</string>
+    <string name="desk_as_hub">Skill hub</string>
+    <string name="desk_as_refresh">Refresh</string>
+    <string name="desk_as_filter">Filter by name or description</string>
+    <string name="desk_as_search_hub">Search skill hubs</string>
+    <string name="desk_as_search">Search</string>
+    <string name="desk_as_none">No results.</string>
+    <string name="desk_as_catalog">Catalog</string>
+    <string name="desk_as_remove">Remove</string>
+    <string name="desk_as_plugin_ident">Git URL or owner/repo</string>
+    <string name="desk_as_search_catalog">Search plugin catalog</string>
+    <string name="desk_set_connection">Connection and notifications</string>
+    <string name="desk_font_restart">Text size applies after restarting the app.</string>
+    <string name="desk_set_pc_settings">PC settings (per host)</string>
+    <string name="desk_apply_all_hosts">Apply to all hosts</string>
+    <string name="desk_apply_all_hosts_hint">"Apply to all" writes this form to every profile of every host.</string>
 </resources>

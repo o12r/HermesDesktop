@@ -129,8 +129,7 @@ class DesktopPlatform(
             as? java.text.SimpleDateFormat)?.toPattern()?.contains('H') ?: true
 
     override suspend fun fetchInbox(name: String, key: String, hostId: String, progress: (Int) -> Unit): String {
-        // PC outbox download is part of the chat phase; not wired yet.
-        throw UnsupportedOperationException("PC outbox download is not wired on desktop yet")
+        return pcFetchInbox(store, cacheDir, name, key, hostId, progress)
     }
 
     override fun saveFromCache(uri: String, name: String): String = saveToDownloads(File(URI(uri)), name)

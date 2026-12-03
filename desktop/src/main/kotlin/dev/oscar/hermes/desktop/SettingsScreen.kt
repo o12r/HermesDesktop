@@ -50,9 +50,10 @@ fun SettingsScreen(hub: ChatController, platform: DesktopPlatform, store: Deskto
         Text(platform.string("settings"), style = MaterialTheme.typography.headlineSmall)
         HostsSection(hub, platform, ui)
         ModelSection(hub, platform)
+        SettingsParitySections(hub, platform, store, ui)
         HistorySection(store, platform)
         AppearanceSection(store, platform, ui)
-        AboutSection(platform)
+        AboutSection(hub, platform)
     }
 }
 
@@ -159,30 +160,9 @@ private fun AppearanceSection(store: DesktopStore, platform: DesktopPlatform, ui
 // ---------- About and updates ----------
 
 @Composable
-private fun AboutSection(platform: DesktopPlatform) {
-    val scope = rememberCoroutineScope()
-    var status by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
+private fun AboutSection(hub: ChatController, platform: DesktopPlatform) {
     val updater = platform.updater
-
     SectionTitle(platform.string("desk_about_version", updater.currentName, updater.currentCode))
     Text(platform.string("about_text"), style = MaterialTheme.typography.bodySmall)
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Button(enabled = !busy, onClick = {
-            busy = true; status = platform.string("checking")
-            scope.launch {
-                status = try {
-                    val info = updater.check()
-                    if (info == null) platform.string("up_to_date")
-                    else platform.string("update_available", info.versionName, info.versionCode)
-                } catch (e: Exception) {
-                    platform.string("update_failed", e.message ?: "")
-                } finally {
-                    busy = false
-                }
-            }
-        }) { Text(platform.string("check_updates")) }
-        Spacer(Modifier.width(12.dp))
-        status?.let { Text(it) }
-    }
+    UpdateCheckButton(hub, platform)
 }

@@ -148,6 +148,24 @@ class DesktopStore(dir: File) : Store {
     override fun modelFor(hostId: String): String = rd("model:$hostId").orEmpty()
     override fun setModelFor(hostId: String, v: String) = wr("model:$hostId", v)
     override fun effortFor(hostId: String): String = rd("effort:$hostId").orEmpty()
+    // admin/settings: push (ntfy), reply notifications, default effort, feature switches
+    override var pushEnabled: Boolean
+        get() = rd("pushEnabled") == "1"
+        set(v) = wr("pushEnabled", if (v) "1" else "0")
+    override var pushUrl: String
+        get() = rd("pushUrl")?.ifBlank { null } ?: "https://ntfy.sh"
+        set(v) = wr("pushUrl", v)
+    override var pushTopic: String
+        get() = rd("pushTopic").orEmpty()
+        set(v) = wr("pushTopic", v)
+    override fun pushKindOn(kind: String): Boolean = rd("pushKind.$kind") != "0"
+    override fun setPushKindOn(kind: String, on: Boolean) = wr("pushKind.$kind", if (on) "1" else "0")
+    override fun featureEnabled(id: String): Boolean = rd("feature.$id") != "0"
+    override fun setFeatureEnabled(id: String, on: Boolean) = wr("feature.$id", if (on) "1" else "0")
+    override fun replyNotifyOn(): Boolean = rd("replyNotify") != "0"
+    override fun setReplyNotifyOn(on: Boolean) = wr("replyNotify", if (on) "1" else "0")
+    override fun defaultEffort(): String = rd("defaultEffort").orEmpty()
+    override fun setDefaultEffort(v: String) = wr("defaultEffort", v)
     override fun setEffortFor(hostId: String, v: String) = wr("effort:$hostId", v)
     override fun historyTurns(): Int = rd("historyTurns")?.toIntOrNull() ?: 5
     override fun setHistoryTurns(v: Int) = wr("historyTurns", v.toString())

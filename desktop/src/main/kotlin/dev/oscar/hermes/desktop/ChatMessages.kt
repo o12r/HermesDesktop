@@ -49,7 +49,7 @@ import java.io.File
 @Composable
 internal fun MessageRow(hub: ChatController, c: Chat, m: UiMsg) {
     when (m.role) {
-        "file" -> m.file?.let { FileCard(hub, it) }
+        "file" -> if (m.file != null && m.hostId.isBlank() && m.session == null) FileCard(hub, m.file!!) else PcFileBubble(hub, m, c.hostId)
         "task" -> m.task?.let { TaskCard(it) }
         else -> Bubble(hub, c, m)
     }

@@ -38,4 +38,35 @@
     <string name="desk_open_split">打开分屏</string>
     <string name="desk_close_split">关闭分屏</string>
     <string name="desk_close_pane">关闭窗格</string>
+    <!-- update/hotfix -->
+    <string name="desk_update_bad_download">下载的安装包无效，请重试</string>
+    <string name="desk_update_launch_failed">无法启动安装程序</string>
+    <!-- pc page -->
+    <string name="desk_pc_inbox">收件箱</string>
+    <string name="desk_pc_inbox_hint">智能体从这台电脑发送的文件会显示在这里和聊天中。</string>
+    <string name="desk_pc_inbox_empty">没有待接收的文件。</string>
+    <string name="desk_pc_inbox_delete_text">该文件将从电脑的发件箱中移除，已保存的副本不受影响。</string>
+    <string name="desk_pc_drop_hint">将文件拖放到此处，即可上传到当前文件夹。</string>
+    <string name="desk_pc_open_folder_first">请先打开一个文件夹。</string>
+    <!-- admin/settings -->
+    <string name="desk_as_all_hosts">所有主机、所有配置</string>
+    <string name="desk_as_all_profiles_of">%1$s 的所有配置</string>
+    <string name="desk_as_install_to">安装到</string>
+    <string name="desk_as_enable_after">安装后启用</string>
+    <string name="desk_as_installed">已安装</string>
+    <string name="desk_as_hub">技能中心</string>
+    <string name="desk_as_refresh">刷新</string>
+    <string name="desk_as_filter">按名称或描述筛选</string>
+    <string name="desk_as_search_hub">搜索技能中心</string>
+    <string name="desk_as_search">搜索</string>
+    <string name="desk_as_none">无结果。</string>
+    <string name="desk_as_catalog">目录</string>
+    <string name="desk_as_remove">移除</string>
+    <string name="desk_as_plugin_ident">Git 地址或 owner/repo</string>
+    <string name="desk_as_search_catalog">搜索插件目录</string>
+    <string name="desk_set_connection">连接与通知</string>
+    <string name="desk_font_restart">文字大小在重启应用后生效。</string>
+    <string name="desk_set_pc_settings">电脑设置（按主机）</string>
+    <string name="desk_apply_all_hosts">应用到所有主机</string>
+    <string name="desk_apply_all_hosts_hint">“应用到全部”会把此表单写入每台主机的每个配置。</string>
 </resources>

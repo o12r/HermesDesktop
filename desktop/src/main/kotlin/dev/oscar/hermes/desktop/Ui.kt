@@ -161,6 +161,7 @@ fun AppRoot(hub: ChatController, platform: DesktopPlatform, store: DesktopStore,
                 ) {
                     NavRail(hub, ui)
                     Column(Modifier.weight(1f).fillMaxHeight()) {
+                        HotfixBanner(hub, store.lang.startsWith("zh"))
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.weight(1f)) { ChatTabs(hub, ui) }
                             IconButton(onClick = { st.toggle() }) {
@@ -180,6 +181,7 @@ fun AppRoot(hub: ChatController, platform: DesktopPlatform, store: DesktopStore,
             }
         }
     }
+    UpdateDialogHost(hub, platform)
     hub.conn.pendingPair?.let { p ->
         PairChoiceDialog(hub, platform, p) { ui.hostRevision++ }
     }

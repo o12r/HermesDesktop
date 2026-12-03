@@ -52,6 +52,7 @@ fun main() {
     // ChatController's init runs the startup sequence when store.paired.
     val hub = ChatController(store, platform, scope, Dispatchers.Main)
 
+    NtfyDesktop(store, ui, scope).start()   // push (ntfy) -> Windows tray balloon
     val prefs = WindowPrefs(File(dataDir, "window.json"))
     val saved = prefs.load()
 
