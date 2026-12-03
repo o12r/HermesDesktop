@@ -37,18 +37,18 @@ import java.util.IdentityHashMap
  * Drag-to-reorder from Android is not ported yet.
  */
 @Composable
-fun ChatTabs(hub: ChatController) {
+fun ChatTabs(hub: ChatController, ui: DesktopUi) {
     val reg = hub.conn.registry
     val multiHost = reg.hosts().size > 1
     val newChat = hub.s("new_chat")
     // Stable key per Chat object (survives the chat getting a session id later).
     val keys = remember { IdentityHashMap<Chat, String>() }
     fun keyOf(c: Chat): String = keys.getOrPut(c) { java.util.UUID.randomUUID().toString() }
-    val shown = hub.screen == Screen.Chat
+    val shownChats = ui.layout.shownChats()
     LazyRow(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-        items(hub.tabs.toList(), key = { keyOf(it) }) { c ->
-            val sel = if (c.page != null) c === hub.activePage else shown && c === hub.cur
+        items(hub.tabs.filter { it.page == null }, key = { keyOf(it) }) { c ->
+            val sel = shownChats.any { it === c }
             val label = buildString {
                 if (multiHost && c.page == null) reg.host(c.hostId.ifEmpty { hub.activeHostId() })?.let { h ->
                     append(reg.displayName(h).take(12)).append(" · ")
@@ -63,7 +63,7 @@ fun ChatTabs(hub: ChatController) {
                 CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
                     InputChip(
                         selected = sel,
-                        onClick = { if (!sel) hub.switchTo(c) },
+                        onClick = { ui.layout.openTab(hub, c) },
                         label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp)) },
                         leadingIcon = {
                             Box(Modifier.size(18.dp).background(MaterialTheme.colorScheme.secondaryContainer, CircleShape),
@@ -86,7 +86,7 @@ fun ChatTabs(hub: ChatController) {
         }
         item(key = "plus") {
             CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
-                InputChip(selected = false, onClick = { hub.openPage("sessions") },
+                InputChip(selected = false, onClick = { ui.layout.show(DesktopPage.Sessions) },
                     label = { Text("+") })
             }
         }

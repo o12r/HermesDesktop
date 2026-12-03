@@ -145,14 +145,14 @@ private fun openWithOs(f: File) {
  * chat's transcript, and ChatPane shows exactly one chat, so answerApproval always reaches the right one.
  */
 @Composable
-internal fun ApprovalCard(hub: ChatController, a: Approval) {
+internal fun ApprovalCard(hub: ChatController, a: Approval, c: Chat) {
     Surface(color = MaterialTheme.colorScheme.tertiaryContainer, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(hub.s("hermes_asks"), style = MaterialTheme.typography.titleSmall)
             if (a.description.isNotBlank()) Text(a.description, style = MaterialTheme.typography.bodySmall)
             if (a.command.isNotBlank()) ChatCodeBlock("", a.command, hub.s("copy"))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                a.choices.forEach { ch -> OutlinedButton(onClick = { hub.msg.answerApproval(ch) }) { Text(ch) } }
+                a.choices.forEach { ch -> OutlinedButton(onClick = { hub.msg.answerApproval(ch, c) }) { Text(ch) } }
             }
         }
     }
@@ -164,7 +164,7 @@ internal fun ApprovalCard(hub: ChatController, a: Approval) {
  * Submit sends one answer per question (multi-select = JSON array of labels); Skip sends null.
  */
 @Composable
-internal fun ClarifyCard(hub: ChatController, cl: Clarify) {
+internal fun ClarifyCard(hub: ChatController, cl: Clarify, c: Chat) {
     val answers = remember(cl.reqId) { mutableStateMapOf<String, String>() }
     Surface(color = MaterialTheme.colorScheme.tertiaryContainer, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -200,9 +200,9 @@ internal fun ClarifyCard(hub: ChatController, cl: Clarify) {
                                 listOfNotNull(answers[q.qid]?.trim()?.ifBlank { null })
                             if (picked.isEmpty()) "" else org.json.JSONArray(picked).toString()
                         }
-                    })
+                    }, c)
                 }) { Text(hub.s("submit")) }
-                TextButton(onClick = { hub.msg.answerClarify(null) }) { Text(hub.s("skip")) }
+                TextButton(onClick = { hub.msg.answerClarify(null, c) }) { Text(hub.s("skip")) }
             }
         }
     }
@@ -218,16 +218,16 @@ private fun FailedActions(hub: ChatController, c: Chat, m: UiMsg) {
             Text("! " + hub.s("send_failed"), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)
         }
         DropdownMenu(menu, { menu = false }) {
-            DropdownMenuItem(text = { Text(hub.s("resend")) }, enabled = !c.streaming, onClick = { menu = false; hub.msg.resendFailed(m) })
+            DropdownMenuItem(text = { Text(hub.s("resend")) }, enabled = !c.streaming, onClick = { menu = false; hub.msg.resendFailed(m, c) })
             DropdownMenuItem(text = { Text(hub.s("edit")) }, enabled = !c.streaming, onClick = { menu = false; editing = true })
-            DropdownMenuItem(text = { Text(hub.s("delete")) }, onClick = { menu = false; hub.msg.deleteFailed(m) })
+            DropdownMenuItem(text = { Text(hub.s("delete")) }, onClick = { menu = false; hub.msg.deleteFailed(m, c) })
         }
     }
     if (editing) {
         var t by remember { mutableStateOf(m.resend ?: m.text) }
         AlertDialog(onDismissRequest = { editing = false }, title = { Text(hub.s("edit_message")) },
             text = { OutlinedTextField(t, { t = it }, Modifier.fillMaxWidth(), maxLines = 10) },
-            confirmButton = { Button(onClick = { editing = false; hub.msg.editFailed(m, t) }, enabled = t.isNotBlank()) { Text(hub.s("send")) } },
+            confirmButton = { Button(onClick = { editing = false; hub.msg.editFailed(m, t, c) }, enabled = t.isNotBlank()) { Text(hub.s("send")) } },
             dismissButton = { TextButton(onClick = { editing = false }) { Text(hub.s("cancel")) } })
     }
 }
@@ -251,7 +251,7 @@ private fun MessageActions(hub: ChatController, c: Chat, m: UiMsg) {
         }
         if (m.id != null && !c.streaming) {
             if (m.role == "user") TextButton(onClick = { editing = true }) { Text(hub.s("edit"), style = MaterialTheme.typography.labelSmall) }
-            TextButton(onClick = { hub.msg.branchFrom(m) }) { Text(hub.s("branch"), style = MaterialTheme.typography.labelSmall) }
+            TextButton(onClick = { hub.msg.branchFrom(m, c) }) { Text(hub.s("branch"), style = MaterialTheme.typography.labelSmall) }
         }
     }
     if (editing) {
@@ -260,7 +260,7 @@ private fun MessageActions(hub: ChatController, c: Chat, m: UiMsg) {
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(hub.s("edit_warning"), style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(t, { t = it }, Modifier.fillMaxWidth(), maxLines = 10) } },
-            confirmButton = { Button(onClick = { editing = false; hub.msg.editMessage(m, t) }, enabled = t.isNotBlank()) { Text(hub.s("send")) } },
+            confirmButton = { Button(onClick = { editing = false; hub.msg.editMessage(m, t, c) }, enabled = t.isNotBlank()) { Text(hub.s("send")) } },
             dismissButton = { TextButton(onClick = { editing = false }) { Text(hub.s("cancel")) } })
     }
 }

@@ -47,13 +47,13 @@ fun RuntimeChips(hub: ChatController, c: Chat) {
             val label = if (c.model.isBlank()) hub.s("model_default", proj.modelOptions?.currentModel?.ifBlank { null } ?: "…")
                 else c.model.substringAfter('|')
             FilterChip(selected = c.model.isNotBlank(), enabled = !proj.switching,
-                onClick = { modelOpen = true; if (proj.modelOptions == null) proj.loadMeta() },
+                onClick = { modelOpen = true; if (proj.modelOptions == null) proj.loadMeta(c.hostId.ifEmpty { hub.activeHostId() }, c.profile) },
                 label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall) },
                 modifier = Modifier.widthIn(max = 280.dp))
             DropdownMenu(modelOpen, { modelOpen = false }, Modifier.heightIn(max = 480.dp)) {
                 val cur = proj.modelOptions?.currentModel.orEmpty()
                 DropdownMenuItem(text = { Text(hub.s("server_default") + if (cur.isNotBlank()) " ($cur)" else "") },
-                    onClick = { proj.chooseModel(""); modelOpen = false },
+                    onClick = { proj.chooseModel("", c); modelOpen = false },
                     trailingIcon = { if (c.model.isBlank()) Text("✓") })
                 if (proj.modelOptions == null) DropdownMenuItem(text = { Text(hub.s("loading_models")) }, onClick = {}, enabled = false)
                 val expanded = remember(modelOpen) { mutableStateMapOf<String, Boolean>() }
@@ -70,7 +70,7 @@ fun RuntimeChips(hub: ChatController, c: Chat) {
                     if (open) ms.forEach { m ->
                         val sel = m.key == activeKey || (activeKey == null && m.model == cur)
                         DropdownMenuItem(text = { Text(m.model, color = if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) },
-                            onClick = { proj.chooseModel(m.key); modelOpen = false },
+                            onClick = { proj.chooseModel(m.key, c); modelOpen = false },
                             contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 32.dp, end = 12.dp),
                             trailingIcon = { if (sel) Text("✓") })
                     }
@@ -82,7 +82,7 @@ fun RuntimeChips(hub: ChatController, c: Chat) {
                 label = { Text(c.effort.ifBlank { def }, style = MaterialTheme.typography.labelSmall) })
             DropdownMenu(effortOpen, { effortOpen = false }) {
                 Store.EFFORTS.forEach { e ->
-                    DropdownMenuItem(text = { Text(e.ifBlank { def }) }, onClick = { proj.chooseEffort(e); effortOpen = false },
+                    DropdownMenuItem(text = { Text(e.ifBlank { def }) }, onClick = { proj.chooseEffort(e, c); effortOpen = false },
                         trailingIcon = { if (c.effort == e) Text("✓") })
                 }
             }
@@ -102,7 +102,7 @@ fun RuntimeChips(hub: ChatController, c: Chat) {
     }
 
     // The model switch left the context above the new window: offer to compress.
-    proj.compressAsk?.let { ask ->
+    proj.compressAsk?.takeIf { it === c }?.let { ask ->
         AlertDialog(onDismissRequest = { proj.answerCompress(false) },
             title = { Text(hub.s("compress_ask_title")) },
             text = { Text(hub.s("compress_ask_msg", ask.ctxUsed, ask.ctxMax)) },
@@ -110,7 +110,7 @@ fun RuntimeChips(hub: ChatController, c: Chat) {
             dismissButton = { TextButton(onClick = { proj.answerCompress(false) }) { Text(hub.s("cancel")) } })
     }
     // The PC asked to confirm a guarded model pick.
-    proj.modelConfirm?.let { (msg, _) ->
+    proj.modelConfirm?.takeIf { it.third === c }?.let { (msg, _, _) ->
         AlertDialog(onDismissRequest = { proj.confirmModel(false) },
             title = { Text(hub.s("confirm_model_title")) },
             text = { Text(msg) },

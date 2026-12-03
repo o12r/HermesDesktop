@@ -9,6 +9,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -50,8 +55,7 @@ import kotlinx.coroutines.flow.collect
  * Shows [ChatController.cur]; the caller decides when to show it (e.g. when `hub.screen == Screen.Chat`).
  */
 @Composable
-fun ChatPane(hub: ChatController) {
-    val c = hub.cur
+fun ChatPane(hub: ChatController, c: Chat, onBack: (() -> Unit)? = null) {
     var dragOver by remember { mutableStateOf(false) }
     val dropTarget = object : DragAndDropTarget {
         override fun onStarted(event: DragAndDropEvent) { dragOver = true }
@@ -62,7 +66,7 @@ fun ChatPane(hub: ChatController) {
             if (data !is DragData.FilesList) return false
             val paths = data.readFiles().mapNotNull { runCatching { File(URI(it)).absolutePath }.getOrNull() }
             if (paths.isEmpty()) return false
-            attachPaths(hub, paths)
+            attachPaths(hub, paths, c)
             return true
         }
     }
@@ -70,10 +74,9 @@ fun ChatPane(hub: ChatController) {
         Modifier.fillMaxSize()
             .dragAndDropTarget(shouldStartDragAndDrop = { it.dragData() is DragData.FilesList }, target = dropTarget)
     ) {
-        ChatTabs(hub)
-        ChatHeader(hub, c)
-        val err = hub.error
-        if (err != null) ErrorBar(err) { hub.error = null }
+        ChatHeader(hub, c, onBack)
+        val err = c.error
+        if (err != null) ErrorBar(err) { c.error = null }
         hub.pc.uploadStatus?.let { Text(it, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 12.dp)) }
         if (hub.loading || c.loadingOlder) LinearProgressIndicator(Modifier.fillMaxWidth())
         Transcript(hub, c, Modifier.weight(1f))
@@ -84,7 +87,7 @@ fun ChatPane(hub: ChatController) {
 }
 
 @Composable
-private fun ChatHeader(hub: ChatController, c: Chat) {
+private fun ChatHeader(hub: ChatController, c: Chat, onBack: (() -> Unit)?) {
     val hid = c.hostId.ifEmpty { hub.activeHostId() }
     val reg = hub.conn.registry
     val host = reg.host(hid)?.let { reg.displayName(it) }.orEmpty()
@@ -94,6 +97,9 @@ private fun ChatHeader(hub: ChatController, c: Chat) {
     val title = c.title?.takeIf { it.isNotBlank() } ?: hub.s("new_chat")
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (onBack != null) IconButton(onClick = onBack, modifier = Modifier.size(32.dp)) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, hub.tr("back", "Back"))
+        }
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(listOfNotNull(host.ifBlank { null }, c.profile, project).joinToString(" · "),
@@ -134,9 +140,9 @@ private fun Transcript(hub: ChatController, c: Chat, modifier: Modifier) {
         verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp)) {
         items(c.messages, key = { it.uid }) { m -> MessageRow(hub, c, m) }
         val a = c.approval
-        if (a != null) item(key = "approval-${a.reqId}") { ApprovalCard(hub, a) }
+        if (a != null) item(key = "approval-${a.reqId}") { ApprovalCard(hub, a, c) }
         val cl = c.clarify
-        if (cl != null) item(key = "clarify-${cl.reqId}") { ClarifyCard(hub, cl) }
+        if (cl != null) item(key = "clarify-${cl.reqId}") { ClarifyCard(hub, cl, c) }
         if (c.streaming && !c.status.isNullOrBlank()) item(key = "status") {
             Text(c.status.orEmpty(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -144,15 +150,15 @@ private fun Transcript(hub: ChatController, c: Chat, modifier: Modifier) {
 }
 
 /** Files picked with the Attach button or dropped on the window: resolved to platform sources and uploaded to the host. */
-internal fun attachPaths(hub: ChatController, paths: List<String>) {
-    val hid = hub.activeHostId()
-    hub.pc.addAttachments(hid, paths.map { p -> { hub.platform.openFile(p) ?: throw IllegalStateException("cannot read $p") } })
+internal fun attachPaths(hub: ChatController, paths: List<String>, c: Chat) {
+    val hid = c.hostId.ifEmpty { hub.activeHostId() }
+    hub.pc.addAttachments(hid, paths.map { p -> { hub.platform.openFile(p) ?: throw IllegalStateException("cannot read $p") } }, c)
 }
 
-internal fun pickAndAttach(hub: ChatController) {
+internal fun pickAndAttach(hub: ChatController, c: Chat) {
     val dlg = FileDialog(null as Frame?, hub.s("attach_file"), FileDialog.LOAD)
     dlg.isMultipleMode = true
     dlg.isVisible = true // modal; returns when the user closes it
     val files: List<File> = dlg.files?.toList().orEmpty()
-    if (files.isNotEmpty()) attachPaths(hub, files.map { it.absolutePath })
+    if (files.isNotEmpty()) attachPaths(hub, files.map { it.absolutePath }, c)
 }

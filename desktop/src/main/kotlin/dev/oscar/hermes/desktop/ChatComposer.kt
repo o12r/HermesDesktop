@@ -57,22 +57,22 @@ fun ChatComposer(hub: ChatController, c: Chat) {
 
     fun send() {
         val text = c.draft.trim()
-        if (text.isEmpty() && hub.attachments.isEmpty()) return
+        if (text.isEmpty() && c.attachments.isEmpty()) return
         c.draft = ""
         if (busy) {
             if (text.isNotEmpty()) c.queue.add(text)
             return
         }
-        val atts = hub.attachments.toList()
-        hub.attachments.clear()
+        val atts = c.attachments.toList()
+        c.attachments.clear()
         hub.msg.sendMessage(text, atts, c)
     }
 
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         RuntimeChips(hub, c)
-        if (hub.attachments.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            hub.attachments.toList().forEachIndexed { i, a ->
-                OutlinedButton(onClick = { if (i < hub.attachments.size) hub.attachments.removeAt(i) }) { Text("${a.name} ×") }
+        if (c.attachments.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            c.attachments.toList().forEachIndexed { i, a ->
+                OutlinedButton(onClick = { if (i < c.attachments.size) c.attachments.removeAt(i) }) { Text("${a.name} ×") }
             }
         }
         // Queued while streaming: shown in order, each removable before it is sent.
@@ -95,16 +95,16 @@ fun ChatComposer(hub: ChatController, c: Chat) {
                     else if (ev.type == KeyEventType.KeyDown && ev.key == Key.V && ev.isCtrlPressed && !ev.isShiftPressed) {
                         // Clipboard image / copied files become attachments and the paste is consumed; anything else is a normal text paste.
                         val paths = DesktopClipboard.attachablePaths()
-                        if (paths.isNotEmpty()) { attachPaths(hub, paths); true } else false
+                        if (paths.isNotEmpty()) { attachPaths(hub, paths, c); true } else false
                     } else false
                 },
                 placeholder = { Text(hub.s("message_hint")) },
                 minLines = 1,
                 maxLines = 8,
             )
-            OutlinedButton(onClick = { pickAndAttach(hub) }) { Text(hub.s("attach")) }
-            if (busy) OutlinedButton(onClick = { hub.msg.stop() }) { Text(hub.s("stop")) }
-            Button(onClick = { send() }, enabled = c.draft.isNotBlank() || hub.attachments.isNotEmpty()) {
+            OutlinedButton(onClick = { pickAndAttach(hub, c) }) { Text(hub.s("attach")) }
+            if (busy) OutlinedButton(onClick = { hub.msg.stop(c) }) { Text(hub.s("stop")) }
+            Button(onClick = { send() }, enabled = c.draft.isNotBlank() || c.attachments.isNotEmpty()) {
                 Text(hub.s(if (busy) "queue" else "send"))
             }
         }
@@ -118,7 +118,7 @@ fun ChatComposer(hub: ChatController, c: Chat) {
             confirmButton = {
                 TextButton(onClick = {
                     pendingPaste = null; c.draft = before
-                    attachPaths(hub, listOf(DesktopClipboard.writePaste(insertedText(before, after))))
+                    attachPaths(hub, listOf(DesktopClipboard.writePaste(insertedText(before, after))), c)
                 }) { Text(hub.s("paste_attach")) }
             },
             dismissButton = { TextButton(onClick = { pendingPaste = null; c.draft = after }) { Text(hub.s("paste_keep")) } })

@@ -109,6 +109,10 @@ class DesktopStore(dir: File) : Store {
     override var fontScale: Float
         get() = rd("fontScale")?.toFloatOrNull() ?: 1f
         set(v) = wr("fontScale", v.toString())
+    /** Split view layout: "split|leftPage|rightPage". */
+    var uiLayout: String
+        get() = rd("uiLayout").orEmpty()
+        set(v) = wr("uiLayout", v)
     override var lang: String
         get() = rd("lang") ?: "en"
         set(v) = wr("lang", v)

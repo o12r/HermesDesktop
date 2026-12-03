@@ -19,6 +19,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Computer
+import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.VerticalSplit
+import androidx.compose.material3.IconButton
+import androidx.compose.foundation.background
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationRail
@@ -71,7 +75,7 @@ class DesktopUi(initialTheme: String) {
     /** Bumped after host list edits so the screen recomposes. */
     var hostRevision by mutableStateOf(0)
     /** Selected navigation-rail page (not persisted). */
-    var page by mutableStateOf(DesktopPage.Chat)
+    val layout = SplitState()
     /** Width of the sessions pane; dragged by the split handle, saved with the window geometry. */
     var sessionsWidth by mutableStateOf(320.dp)
     /** Bumped when the language changes so every string is re-read. */
@@ -120,28 +124,57 @@ fun AppRoot(hub: ChatController, platform: DesktopPlatform, store: DesktopStore,
     key(ui.langRevision) {
         HermesTheme(ui.theme) {
             Surface(Modifier.fillMaxSize()) {
-                // Opening a chat from anywhere (sessions, notifications, inbox) lands on the Chat page.
-                LaunchedEffect(hub.cur) { ui.page = DesktopPage.Chat }
+                val st = ui.layout
+                remember { st.restore(store.uiLayout) }
+                val enc = st.encode()
+                LaunchedEffect(enc) { store.uiLayout = enc }
+                // Focused pane showing a chat: hub-wide logic (cur) follows it.
+                val fp = st.active
+                LaunchedEffect(fp, fp.page, fp.chat, st.split) {
+                    val c = fp.chat
+                    if (fp.page == DesktopPage.Chat && c != null && hub.cur !== c) { hub.cur = c; c.unread = false }
+                }
+                // Opened from elsewhere (notification, inbox): hub.cur not on screen -> focused pane shows it.
+                var prevCur by remember { mutableStateOf(hub.cur) }
+                LaunchedEffect(hub.cur) {
+                    val c = hub.cur
+                    if (c === prevCur) return@LaunchedEffect
+                    prevCur = c
+                    if (st.shownChats().none { it === c }) { st.active.chat = c; st.active.page = DesktopPage.Chat; st.active.back = false }
+                }
+                // Chats closed while shown fall back to cur.
+                LaunchedEffect(hub.tabs.size) {
+                    st.shown().forEach { p -> val pc = p.chat
+                        if (pc != null && pc !== hub.cur && hub.tabs.none { it === pc }) p.chat = hub.cur }
+                }
+                // Chats on screen are "seen": no notifications / unread for them.
+                val shownChats = st.shownChats()
+                LaunchedEffect(shownChats.toList()) { hub.visible.clear(); hub.visible.addAll(shownChats) }
                 Row(
                     Modifier.fillMaxSize().onPreviewKeyEvent { e ->
                         val idx = if (e.type == KeyEventType.KeyDown && e.isCtrlPressed) {
-                            when (e.key) { Key.One -> 0; Key.Two -> 1; Key.Three -> 2; Key.Four -> 3; else -> -1 }
+                            when (e.key) { Key.One -> 0; Key.Two -> 1; Key.Three -> 2; Key.Four -> 3; Key.Five -> 4; Key.Backslash -> 99; else -> -1 }
                         } else -1
-                        if (idx >= 0) { ui.page = DesktopPage.values()[idx]; true } else false
+                        if (idx == 99) { st.toggle(); true }
+                        else if (idx >= 0) { st.show(DesktopPage.values()[idx]); true } else false
                     },
                 ) {
                     NavRail(hub, ui)
-                    when (ui.page) {
-                        DesktopPage.Chat -> Row(Modifier.fillMaxSize()) {
-                            Box(Modifier.width(ui.sessionsWidth).fillMaxHeight()) {
-                                SessionsPane(hub) { ui.page = DesktopPage.Chat }
+                    Column(Modifier.weight(1f).fillMaxHeight()) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) { ChatTabs(hub, ui) }
+                            IconButton(onClick = { st.toggle() }) {
+                                Icon(Icons.Default.VerticalSplit, hub.tr(if (st.split) "desk_close_split" else "desk_open_split",
+                                    if (st.split) "Close split" else "Open split view"))
                             }
-                            SplitHandle(ui)
-                            Box(Modifier.weight(1f).fillMaxHeight()) { ChatPane(hub) }
                         }
-                        DesktopPage.Pc -> PcScreen(hub, platform, ui)
-                        DesktopPage.Admin -> AdminScreen(hub, platform, ui)
-                        DesktopPage.Settings -> SettingsScreen(hub, platform, store, ui)
+                        Row(Modifier.weight(1f).fillMaxWidth()) {
+                            PaneHost(hub, platform, store, ui, 0, Modifier.weight(1f))
+                            if (st.split) {
+                                Box(Modifier.width(1.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outlineVariant))
+                                PaneHost(hub, platform, store, ui, 1, Modifier.weight(1f))
+                            }
+                        }
                     }
                 }
             }
@@ -153,6 +186,7 @@ fun AppRoot(hub: ChatController, platform: DesktopPlatform, store: DesktopStore,
 }
 
 enum class DesktopPage(val key: String, val fallback: String, val icon: ImageVector) {
+    Sessions("sessions", "Sessions", Icons.Default.Forum),
     Chat("chat", "Chat", Icons.Default.Chat),
     Pc("pc", "PC", Icons.Default.Computer),
     Admin("admin", "Admin", Icons.Default.AdminPanelSettings),
@@ -166,31 +200,14 @@ private fun NavRail(hub: ChatController, ui: DesktopUi) {
         DesktopPage.values().forEach { p ->
             val label = hub.tr(p.key, p.fallback)
             NavigationRailItem(
-                selected = ui.page == p,
-                onClick = { ui.page = p },
+                selected = ui.layout.active.page == p,
+                onClick = { ui.layout.show(p) },
                 icon = { Icon(p.icon, label) },
                 label = { Text(label) },
             )
         }
         Spacer(Modifier.weight(1f))
     }
-}
-
-/** Drag handle between the sessions and chat panes; sets [DesktopUi.sessionsWidth] (persisted on close). */
-@Composable
-private fun SplitHandle(ui: DesktopUi) {
-    val density = LocalDensity.current
-    Box(
-        Modifier
-            .width(6.dp)
-            .fillMaxHeight()
-            .draggable(
-                orientation = Orientation.Horizontal,
-                state = rememberDraggableState { delta ->
-                    ui.sessionsWidth = (ui.sessionsWidth + with(density) { delta.toDp() }).coerceIn(240.dp, 560.dp)
-                },
-            ),
-    )
 }
 
 @Composable
