@@ -89,12 +89,32 @@ val generateStrings = tasks.register("generateStrings") {
     }
 }
 
+// ---- Version ----
+// The desktop app shares the phone's version.properties (HermesAndroid root): name 0.X.Y -> MSI 1.X.Y
+// (MSI needs a non-zero major), versionCode = VERSION_CODE. Both are bundled as desktop_version.properties.
+val appVersion: Map<String, String> = project(":shared").projectDir.parentFile.resolve("version.properties")
+    .readLines().filter { "=" in it }.associate { it.substringBefore('=').trim() to it.substringAfter('=').trim() }
+val versionName: String = appVersion.getValue("VERSION_NAME")
+val versionCode: String = appVersion.getValue("VERSION_CODE")
+val msiVersion: String = "1." + versionName.split('.').drop(1).joinToString(".")
+val versionOut = layout.buildDirectory.dir("generated/version")
+val generateVersion by tasks.registering {
+    inputs.property("name", versionName)
+    inputs.property("code", versionCode)
+    outputs.dir(versionOut)
+    doLast {
+        versionOut.get().asFile.resolve("desktop_version.properties").apply { parentFile.mkdirs() }
+            .writeText("name=$versionName\ncode=$versionCode\n", Charsets.UTF_8)
+    }
+}
+
 sourceSets.named("main") {
     resources.srcDir(stringsOut)
+    resources.srcDir(versionOut)
 }
 
 tasks.named("processResources") {
-    dependsOn(generateStrings)
+    dependsOn(generateStrings, generateVersion)
 }
 
 compose.desktop {
@@ -103,12 +123,12 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Msi)
             packageName = "Hermes"
-            // MSI needs a non-zero major version.
-            packageVersion = "1.0.0"
+            packageVersion = msiVersion
             vendor = "Hermes"
             description = "Hermes desktop client for Windows"
             windows {
                 menuGroup = "Hermes"
+                iconFile.set(project.file("icons/hermes.ico"))
                 shortcut = true
                 upgradeUuid = "8a3e5f21-c7d4-4b96-a1e0-5d2f9c6b7e48"
             }

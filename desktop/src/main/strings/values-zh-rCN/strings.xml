@@ -35,7 +35,18 @@
     <string name="desk_about_version">Hermes 桌面版 %1$s（%2$d）</string>
     <string name="desk_pc_soon">电脑页面即将推出。</string>
     <string name="desk_admin_soon">管理页面即将推出。</string>
+    <string name="recent_chats">最近对话</string>
+    <string name="expand_level">会话页默认展开到</string>
+    <string name="expand_none">全部折叠</string>
+    <string name="expand_hosts">主机</string>
+    <string name="expand_profiles">配置档</string>
+    <string name="expand_all">项目</string>
+    <string name="show_recent">在会话页顶部显示最近对话</string>
+    <string name="desk_tab_bar">标签栏</string>
+    <string name="desk_tabs_per_pane">每个分窗</string>
+    <string name="desk_tabs_global">全局</string>
     <string name="desk_open_split">打开分屏</string>
+    <string name="desk_pane_count">分屏数量（最多）</string>
     <string name="desk_close_split">关闭分屏</string>
     <string name="desk_close_pane">关闭窗格</string>
     <!-- update/hotfix -->

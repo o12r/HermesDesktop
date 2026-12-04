@@ -88,10 +88,10 @@ fun PcStatsPanel(hub: ChatController, hostId: String) {
             delay(1000)
         }
     }
-    Surface(tonalElevation = 2.dp, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
+    Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
         Column {
-            Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically) {
                 Text(hub.s("pc_stats"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.weight(1f))
                 PcStatValue(hub, "CPU", last?.cpu)
@@ -105,7 +105,7 @@ fun PcStatsPanel(hub: ChatController, hostId: String) {
             PcPowerRow(hub, last?.power, PcHistory.power[hostId].orEmpty())
             if (expanded) {
                 HorizontalDivider()
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     PcStatGraph(hub, "CPU", history.map { it.cpu }, MaterialTheme.colorScheme.primary)
                     PcStatGraph(hub, hub.s("pc_mem"), history.map { it.mem }, MaterialTheme.colorScheme.secondary)
                     val names = last?.gpus.orEmpty().map { it.first }
@@ -255,18 +255,18 @@ fun PcRestartCard(hub: ChatController, hostId: String) {
     }
     val locked = busy != null || powerBusy || powerKind != null
     fun labelOf(t: PcRestart.Target) = hub.s(when (t) { PcRestart.Target.GATEWAY -> "rst_gateway"; PcRestart.Target.RELAY -> "rst_relay"; PcRestart.Target.TRAY -> "rst_tray" })
-    Surface(tonalElevation = 2.dp, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(hub.s("rst_title"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                 PcInfoIcon(hub, hub.s("rst_info_title"), hub.s("rst_info_text"))
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 PcRestart.Target.values().forEach { t ->
                     OutlinedButton(onClick = { pending = t }, enabled = !locked) { Text(labelOf(t), maxLines = 1) }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedButton(onClick = { powerAsk = PcRestart.PowerTarget.REBOOT }, enabled = !locked) { Text(hub.s("rst_pc_restart"), maxLines = 1) }
                 OutlinedButton(onClick = { powerAsk = PcRestart.PowerTarget.SHUTDOWN }, enabled = !locked) { Text(hub.s("rst_pc_shutdown"), maxLines = 1) }
             }

@@ -1,5 +1,10 @@
 package dev.oscar.hermes.desktop
 
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.res.loadImageBitmap
+import androidx.compose.ui.res.useResource
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
@@ -7,6 +12,7 @@ import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.WindowState
 import androidx.compose.ui.window.application
 import dev.oscar.hermes.ChatController
+import dev.oscar.hermes.HostStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -46,6 +52,7 @@ fun main() {
     dataDir.mkdirs()
     val store = DesktopStore(dataDir)
     val ui = DesktopUi(store.theme)
+    RecentPrefs.show = store.showRecent; RecentPrefs.count = store.recentCount
     val platform = DesktopPlatform(store, dataDir) { title, text -> DesktopTray.notify(title, text) }
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     // All chat, pairing and host logic lives in :shared. The desktop only supplies Platform and Store.
@@ -57,7 +64,17 @@ fun main() {
     val saved = prefs.load()
 
     application {
-        DesktopTray.install(
+        // Window and tray icons follow the app theme (black tile / white H in dark, white tile / black H in light).
+        val dark = themeIsDark(ui.theme)
+        val hostStates = hub.conn.connections.values.map { it.status }
+        val aggregate = when {
+            hostStates.isEmpty() || hostStates.all { it == HostStatus.OFFLINE } -> HostStatus.OFFLINE
+            hostStates.all { it == HostStatus.ONLINE } -> HostStatus.ONLINE
+            else -> HostStatus.CONNECTING
+        }
+        SideEffect { DesktopTray.update(dark, aggregate) }
+        val windowIcon = remember(dark) { BitmapPainter(useResource("hermes_${if (dark) "dark" else "light"}_256.png", ::loadImageBitmap)) }
+        remember { DesktopTray.install(
             tooltip = platform.string("desk_tray_tooltip"),
             openLabel = platform.string("desk_tray_open"),
             quitLabel = platform.string("desk_tray_quit"),
@@ -69,7 +86,7 @@ fun main() {
                 DesktopTray.remove()
                 exitApplication()
             },
-        )
+        ) }
         val windowState = WindowState(
             size = DpSize((saved?.w ?: 1100f).dp, (saved?.h ?: 760f).dp),
             position = if (saved?.x != null && saved.y != null) {
@@ -92,6 +109,7 @@ fun main() {
             },
             visible = ui.windowVisible,
             title = "Hermes",
+            icon = windowIcon,
             state = windowState,
         ) {
             AppRoot(hub, platform, store, ui)

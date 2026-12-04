@@ -8,6 +8,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DataUsage
+import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material3.Icon
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.DropdownMenu
@@ -42,14 +49,15 @@ fun RuntimeChips(hub: ChatController, c: Chat) {
     var modelOpen by remember { mutableStateOf(false) }
     var effortOpen by remember { mutableStateOf(false) }
     val def = hub.s("default_")
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(Modifier.weight(1f, fill = false)) {
             val label = if (c.model.isBlank()) hub.s("model_default", proj.modelOptions?.currentModel?.ifBlank { null } ?: "…")
                 else c.model.substringAfter('|')
             FilterChip(selected = c.model.isNotBlank(), enabled = !proj.switching,
                 onClick = { modelOpen = true; if (proj.modelOptions == null) proj.loadMeta(c.hostId.ifEmpty { hub.activeHostId() }, c.profile) },
                 label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall) },
-                modifier = Modifier.widthIn(max = 280.dp))
+                leadingIcon = { Icon(Icons.Default.Memory, null, Modifier.size(16.dp)) },
+                modifier = Modifier.widthIn(max = 260.dp))
             DropdownMenu(modelOpen, { modelOpen = false }, Modifier.heightIn(max = 480.dp)) {
                 val cur = proj.modelOptions?.currentModel.orEmpty()
                 DropdownMenuItem(text = { Text(hub.s("server_default") + if (cur.isNotBlank()) " ($cur)" else "") },
@@ -79,7 +87,8 @@ fun RuntimeChips(hub: ChatController, c: Chat) {
         }
         Box {
             FilterChip(selected = c.effort.isNotBlank(), enabled = !proj.switching, onClick = { effortOpen = true },
-                label = { Text(c.effort.ifBlank { def }, style = MaterialTheme.typography.labelSmall) })
+                label = { Text(c.effort.ifBlank { def }, style = MaterialTheme.typography.labelSmall) },
+                leadingIcon = { Icon(Icons.Default.Psychology, null, Modifier.size(16.dp)) })
             DropdownMenu(effortOpen, { effortOpen = false }) {
                 Store.EFFORTS.forEach { e ->
                     DropdownMenuItem(text = { Text(e.ifBlank { def }) }, onClick = { proj.chooseEffort(e, c); effortOpen = false },
@@ -87,18 +96,34 @@ fun RuntimeChips(hub: ChatController, c: Chat) {
                 }
             }
         }
+        // Background tasks of this chat (phone: clock chip with the running count).
+        val tasks = c.messages.mapNotNull { it.task }
+        if (tasks.isNotEmpty()) {
+            var tasksOpen by remember { mutableStateOf(false) }
+            val running = tasks.count { it.status == "running" }
+            Box {
+                AssistChip(onClick = { tasksOpen = true },
+                    label = { Text(running.toString(), style = MaterialTheme.typography.labelSmall) },
+                    leadingIcon = { Icon(Icons.Default.Schedule, hub.tr("tasks_chip", "Tasks"), Modifier.size(16.dp)) })
+                DropdownMenu(tasksOpen, { tasksOpen = false }) {
+                    tasks.forEach { t ->
+                        val st = hub.tr(when (t.status) { "running" -> "task_running"; "failed" -> "task_failed"; "stopped" -> "task_stopped"; else -> "task_done" }, t.status)
+                        val kind = hub.tr(when (t.kind) { "bg" -> "task_background"; "proc" -> "task_process"; else -> "task_subagent" }, t.kind)
+                        DropdownMenuItem(text = { Text(kind + (t.chat.title?.takeIf { it.isNotBlank() && t.kind != "bg" }?.let { " \u00B7 " + it.take(40) } ?: "") + " \u2014 " + st,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge) },
+                            onClick = { tasksOpen = false; hub.msg.openTask(t) })
+                    }
+                }
+            }
+        }
         // Context meter: used/max tokens, red from 80%.
-        val pct = if (c.ctxMax > 0) (c.ctxUsed.toFloat() / c.ctxMax).coerceIn(0f, 1f) else 0f
         val hot = c.ctxMax > 0 && c.ctxUsed * 100 / c.ctxMax >= 80
         val usage = if (c.ctxMax > 0) fmtTok(c.ctxUsed) + "/" + fmtTok(c.ctxMax) else if (c.ctxUsed > 0) fmtTok(c.ctxUsed)
             else if (c.id == null) "—" else hub.s("ctx_title")
         AssistChip(onClick = {}, label = {
             Text(usage, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall,
                 color = if (hot) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-        })
-        if (c.ctxMax > 0) LinearProgressIndicator(progress = { pct }, modifier = Modifier.width(80.dp),
-            color = if (hot) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
-        if (proj.switching) LinearProgressIndicator(Modifier.width(40.dp))
+        }, leadingIcon = { Icon(Icons.Default.DataUsage, null, Modifier.size(16.dp)) })
     }
 
     // The model switch left the context above the new window: offer to compress.

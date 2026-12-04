@@ -11,12 +11,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Forum
@@ -49,6 +52,8 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.getValue
@@ -93,14 +98,17 @@ private fun systemPrefersDark(): Boolean = try {
     true
 }
 
+/** Whether [mode] (see [HermesTheme]) resolves to a dark theme; also drives the window and tray icon. */
+fun themeIsDark(mode: String): Boolean = when (mode) {
+    "light" -> false
+    "dark", "amoled" -> true
+    else -> systemPrefersDark()
+}
+
 /** theme: "system" | "light" | "dark" | "amoled" (AMOLED = dark with pure black surfaces). */
 @Composable
-fun HermesTheme(mode: String, content: @Composable () -> Unit) {
-    val dark = when (mode) {
-        "light" -> false
-        "dark", "amoled" -> true
-        else -> systemPrefersDark()
-    }
+fun HermesTheme(mode: String, fontScale: Float = 1f, content: @Composable () -> Unit) {
+    val dark = themeIsDark(mode)
     val scheme: ColorScheme = when {
         mode == "amoled" -> darkColorScheme(
             background = Color.Black,
@@ -110,7 +118,12 @@ fun HermesTheme(mode: String, content: @Composable () -> Unit) {
         dark -> darkColorScheme()
         else -> lightColorScheme()
     }
-    MaterialTheme(colorScheme = scheme, content = content)
+    // Settings > Text size: scales every sp, applied live.
+    val base = LocalDensity.current
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalDensity provides androidx.compose.ui.unit.Density(base.density, base.fontScale * fontScale)) {
+        MaterialTheme(colorScheme = scheme, content = content)
+    }
 }
 
 /**
@@ -122,15 +135,15 @@ fun AppRoot(hub: ChatController, platform: DesktopPlatform, store: DesktopStore,
     LaunchedEffect(ui.windowVisible) { platform.visible = ui.windowVisible }
     // Re-evaluated when the language changes so platform.string() results refresh.
     key(ui.langRevision) {
-        HermesTheme(ui.theme) {
+        HermesTheme(ui.theme, hub.fontScale) {
             Surface(Modifier.fillMaxSize()) {
                 val st = ui.layout
-                remember { st.restore(store.uiLayout) }
+                remember { st.max = store.paneCount; st.globalTabs = store.globalTabs; st.restore(store.uiLayout); st.open = store.paneCount }
                 val enc = st.encode()
                 LaunchedEffect(enc) { store.uiLayout = enc }
                 // Focused pane showing a chat: hub-wide logic (cur) follows it.
                 val fp = st.active
-                LaunchedEffect(fp, fp.page, fp.chat, st.split) {
+                LaunchedEffect(fp, fp.page, fp.chat, st.count) {
                     val c = fp.chat
                     if (fp.page == DesktopPage.Chat && c != null && hub.cur !== c) { hub.cur = c; c.unread = false }
                 }
@@ -140,7 +153,7 @@ fun AppRoot(hub: ChatController, platform: DesktopPlatform, store: DesktopStore,
                     val c = hub.cur
                     if (c === prevCur) return@LaunchedEffect
                     prevCur = c
-                    if (st.shownChats().none { it === c }) { st.active.chat = c; st.active.page = DesktopPage.Chat; st.active.back = false }
+                    if (st.shownChats().none { it === c }) st.openChatTarget(hub)
                 }
                 // Chats closed while shown fall back to cur.
                 LaunchedEffect(hub.tabs.size) {
@@ -159,21 +172,24 @@ fun AppRoot(hub: ChatController, platform: DesktopPlatform, store: DesktopStore,
                         else if (idx >= 0) { st.show(DesktopPage.values()[idx]); true } else false
                     },
                 ) {
-                    NavRail(hub, ui)
+                    Sidebar(hub, ui)
                     Column(Modifier.weight(1f).fillMaxHeight()) {
                         HotfixBanner(hub, store.lang.startsWith("zh"))
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.weight(1f)) { ChatTabs(hub, ui) }
-                            IconButton(onClick = { st.toggle() }) {
-                                Icon(Icons.Default.VerticalSplit, hub.tr(if (st.split) "desk_close_split" else "desk_open_split",
-                                    if (st.split) "Close split" else "Open split view"))
+                        if (st.globalTabs) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            ChatTabs(hub, ui, st.focus.coerceIn(0, st.count - 1), Modifier.weight(1f), global = true)
+                            if (st.count < st.limit) IconButton(onClick = { st.toggle() }, modifier = Modifier.size(32.dp)) {
+                                Icon(Icons.Default.VerticalSplit, hub.tr("desk_open_split", "Open split view"))
                             }
                         }
-                        Row(Modifier.weight(1f).fillMaxWidth()) {
-                            PaneHost(hub, platform, store, ui, 0, Modifier.weight(1f))
-                            if (st.split) {
-                                Box(Modifier.width(1.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outlineVariant))
-                                PaneHost(hub, platform, store, ui, 1, Modifier.weight(1f))
+                        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                            val fitNow = (maxWidth / SplitState.MIN_PANE_WIDTH).toInt().coerceIn(1, SplitState.MAX)
+                            SideEffect { if (st.fit != fitNow) st.fit = fitNow }
+                            val totalPx = constraints.maxWidth.toFloat()
+                            Row(Modifier.fillMaxSize()) {
+                                for (k in 0 until st.count) {
+                                    if (k > 0) PaneDivider(st, k - 1, totalPx)
+                                    PaneHost(hub, platform, store, ui, k, Modifier.weight(st.weights[k].coerceAtLeast(0.05f)))
+                                }
                             }
                         }
                     }
@@ -193,23 +209,8 @@ enum class DesktopPage(val key: String, val fallback: String, val icon: ImageVec
     Pc("pc", "PC", Icons.Default.Computer),
     Admin("admin", "Admin", Icons.Default.AdminPanelSettings),
     Settings("settings", "Settings", Icons.Default.Settings),
-}
-
-@Composable
-private fun NavRail(hub: ChatController, ui: DesktopUi) {
-    NavigationRail {
-        Spacer(Modifier.weight(1f))
-        DesktopPage.values().forEach { p ->
-            val label = hub.tr(p.key, p.fallback)
-            NavigationRailItem(
-                selected = ui.layout.active.page == p,
-                onClick = { ui.layout.show(p) },
-                icon = { Icon(p.icon, label) },
-                label = { Text(label) },
-            )
-        }
-        Spacer(Modifier.weight(1f))
-    }
+    Assets("assets", "Assets", Icons.Default.AttachFile),
+    Modules("modules", "Modules", Icons.Default.Extension),
 }
 
 @Composable

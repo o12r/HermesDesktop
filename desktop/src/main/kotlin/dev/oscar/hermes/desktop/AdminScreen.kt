@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -132,9 +133,11 @@ private data class Row2(val host: String, val prof: String, val o: JSONObject)
 fun AdminScreen(hub: ChatController, platform: DesktopPlatform, ui: DesktopUi) {
     @Suppress("UNUSED_VARIABLE") val rev = ui.langRevision + ui.hostRevision   // re-read strings / host list on change
     var section by remember { mutableStateOf("skills") }
-    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(hub.tr("admin", "Admin"), style = MaterialTheme.typography.headlineSmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(hub.tr("admin", "Admin"), Modifier.weight(1f), maxLines = 1, style = MaterialTheme.typography.titleMedium)
+        }
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             FilterChip(selected = section == "skills", onClick = { section = "skills" }, label = { Text(hub.tr("admin_skills", "Skills")) })
             FilterChip(selected = section == "plugins", onClick = { section = "plugins" }, label = { Text(hub.tr("admin_plugins", "Plugins")) })
         }

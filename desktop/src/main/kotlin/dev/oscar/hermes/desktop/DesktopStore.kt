@@ -109,7 +109,25 @@ class DesktopStore(dir: File) : Store {
     override var fontScale: Float
         get() = rd("fontScale")?.toFloatOrNull() ?: 1f
         set(v) = wr("fontScale", v.toString())
-    /** Split view layout: "split|leftPage|rightPage". */
+    /** Max split panes (1..3), Appearance setting. */
+    var paneCount: Int
+        get() = (rd("paneCount")?.toIntOrNull() ?: 1).coerceIn(1, 3)
+        set(v) = wr("paneCount", v.coerceIn(1, 3).toString())
+    /** Appearance: one global tab row (true) or one per pane (false). */
+    var showRecent: Boolean
+        get() = rd("showRecent") == "true"
+        set(v) = wr("showRecent", v.toString())
+    var recentCount: Int
+        get() = rd("recentCount")?.toIntOrNull() ?: 10
+        set(v) = wr("recentCount", v.toString())
+    var globalTabs: Boolean
+        get() = rd("globalTabs") == "true"
+        set(v) = wr("globalTabs", v.toString())
+    /** Split view layout: "open|page0|page1|page2|w0,w1,w2". */
+    override fun openTabsRaw(): String? = rd("openTabs")
+    override fun expandLevel(): Int = rd("expandLevel")?.toIntOrNull() ?: 1
+    override fun setExpandLevel(v: Int) = wr("expandLevel", v.toString())
+    override fun setOpenTabsRaw(v: String) = wr("openTabs", v)
     var uiLayout: String
         get() = rd("uiLayout").orEmpty()
         set(v) = wr("uiLayout", v)
@@ -218,6 +236,8 @@ class DesktopStore(dir: File) : Store {
         val a = JSONArray(v.map { JSONObject().put("hostId", it.hostId).put("profile", it.profile).put("id", it.id) })
         wr("pinnedSessions", a.toString())
     }
+    override fun pinnedTop(): List<String> = gList("pinnedTop")
+    override fun setPinnedTop(ids: List<String>) = wList("pinnedTop", ids.distinct())
     override fun activeAddress(hostId: String): String? = transient[hostId]
     override fun setActiveAddress(hostId: String, url: String?) {
         if (url == null) transient.remove(hostId) else transient[hostId] = url

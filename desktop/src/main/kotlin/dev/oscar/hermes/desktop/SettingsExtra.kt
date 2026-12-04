@@ -122,6 +122,18 @@ internal fun SettingsParitySections(hub: ChatController, platform: DesktopPlatfo
     DisplaySection(hub, store)
 }
 
+/** Body pieces for the grouped Settings menu: [group] is a phone group id ("conn", "push", "look", "chat", "model"). */
+@Composable
+internal fun SettingsParityGroup(group: String, hub: ChatController, store: DesktopStore) {
+    when (group) {
+        "conn" -> ConnectionSection(hub, store)
+        "push" -> PushSection(hub, store)
+        "look" -> DisplaySection(hub, store)
+        "chat" -> PerHostSettings(hub, "chat")
+        "model" -> { EffortDefaultSection(hub, store); PerHostSettings(hub, "model") }
+    }
+}
+
 // ---------------------------------------------------------------- connection / reply notify
 
 @Composable
@@ -173,14 +185,13 @@ private fun DisplaySection(hub: ChatController, store: DesktopStore) {
         }
     }
     Text(hub.tr("font_size", "Text size: %1\$d%%", pct.toInt()), style = MaterialTheme.typography.labelLarge)
-    Slider(pct, { pct = it }, valueRange = 50f..150f, onValueChangeFinished = { store.fontScale = pct.toInt() / 100f }, modifier = Modifier.fillMaxWidth())
-    Text(hub.tr("desk_font_restart", "Text size applies after restarting the app."), style = MaterialTheme.typography.bodySmall)
+    Slider(pct, { pct = it }, valueRange = 50f..150f, onValueChangeFinished = { hub.chooseFontScale(pct.toInt() / 100f) }, modifier = Modifier.fillMaxWidth())
 }
 
 // ---------------------------------------------------------------- per-host settings (host selector)
 
 @Composable
-private fun PerHostSettings(hub: ChatController, ) {
+private fun PerHostSettings(hub: ChatController, part: String = "all") {
     val hosts = hub.conn.registry.hosts()
     var host by remember { mutableStateOf(hosts.firstOrNull()?.id.orEmpty()) }
     if (hosts.none { it.id == host }) host = hosts.firstOrNull()?.id.orEmpty()
@@ -193,10 +204,12 @@ private fun PerHostSettings(hub: ChatController, ) {
     }
     Title(hub.tr("desk_set_pc_settings", "PC settings (per host)"))
     HostSelector(hub, host) { host = it }
-    ContextBlock(hub, host)
-    ModelBlock(hub, host)
-    DelegationBlock(hub, host)
-    AdvancedDelegationBlock(hub, host)
+    if (part == "all" || part == "chat") ContextBlock(hub, host)
+    if (part == "all" || part == "model") {
+        ModelBlock(hub, host)
+        DelegationBlock(hub, host)
+        AdvancedDelegationBlock(hub, host)
+    }
 }
 
 private val CTX_FIELDS = listOf("compression_model" to "ctx_comp_model", "compression_provider" to "ctx_comp_provider",

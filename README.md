@@ -14,7 +14,7 @@ Compose Multiplatform desktop client for Hermes. Reuses the `:shared` module fro
 
 ## Build
 
-Requires JDK 21 (`gradle.properties` points at `C:/Java/jdk21`).
+Requires JDK 21 (set `JAVA_HOME`, or `org.gradle.java.home` in `gradle.properties`).
 
     ./gradlew :desktop:run
     ./gradlew :desktop:packageMsi

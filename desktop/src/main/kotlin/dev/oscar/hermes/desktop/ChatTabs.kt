@@ -37,18 +37,19 @@ import java.util.IdentityHashMap
  * Drag-to-reorder from Android is not ported yet.
  */
 @Composable
-fun ChatTabs(hub: ChatController, ui: DesktopUi) {
+fun ChatTabs(hub: ChatController, ui: DesktopUi, index: Int, modifier: Modifier = Modifier, global: Boolean = false) {
     val reg = hub.conn.registry
     val multiHost = reg.hosts().size > 1
     val newChat = hub.s("new_chat")
     // Stable key per Chat object (survives the chat getting a session id later).
     val keys = remember { IdentityHashMap<Chat, String>() }
     fun keyOf(c: Chat): String = keys.getOrPut(c) { java.util.UUID.randomUUID().toString() }
-    val shownChats = ui.layout.shownChats()
-    LazyRow(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+    val pane = if (global) ui.layout.active else ui.layout.panes[index]
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    LazyRow(state = listState, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = modifier) {
         items(hub.tabs.filter { it.page == null }, key = { keyOf(it) }) { c ->
-            val sel = shownChats.any { it === c }
+            val sel = pane.page == DesktopPage.Chat && pane.chat === c
             val label = buildString {
                 if (multiHost && c.page == null) reg.host(c.hostId.ifEmpty { hub.activeHostId() })?.let { h ->
                     append(reg.displayName(h).take(12)).append(" · ")
@@ -63,7 +64,10 @@ fun ChatTabs(hub: ChatController, ui: DesktopUi) {
                 CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
                     InputChip(
                         selected = sel,
-                        onClick = { ui.layout.openTab(hub, c) },
+                        onClick = {
+                            if (global) { hub.switchTo(c); ui.layout.openChatTarget(hub) }
+                            else ui.layout.openTabIn(hub, c, index)
+                        },
                         label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp)) },
                         leadingIcon = {
                             Box(Modifier.size(18.dp).background(MaterialTheme.colorScheme.secondaryContainer, CircleShape),
@@ -74,7 +78,7 @@ fun ChatTabs(hub: ChatController, ui: DesktopUi) {
                             }
                         },
                         trailingIcon = {
-                            Text("×", modifier = Modifier.clip(CircleShape).clickable { hub.closeTab(c) }.padding(horizontal = 4.dp))
+                            Text("×", modifier = Modifier.clip(CircleShape).clickable { ui.layout.closeTabEverywhere(hub, c) }.padding(horizontal = 4.dp))
                         },
                         colors = InputChipDefaults.inputChipColors(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -86,7 +90,7 @@ fun ChatTabs(hub: ChatController, ui: DesktopUi) {
         }
         item(key = "plus") {
             CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
-                InputChip(selected = false, onClick = { ui.layout.show(DesktopPage.Sessions) },
+                InputChip(selected = false, onClick = { if (!global) ui.layout.focus = index; ui.layout.show(DesktopPage.Sessions) },
                     label = { Text("+") })
             }
         }

@@ -37,8 +37,8 @@ import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Star
@@ -49,6 +49,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -193,6 +194,12 @@ private fun newChatLabel(hub: ChatController, target: Triple<String, String, Str
  * The Sessions page. Host -> profile -> project -> sessions, all collapsed at start.
  * Right-click on a row or header opens the same menu as its ⋮ button; Enter opens a session.
  */
+/** Settings > Appearance: "Recent" group on top of the Sessions page (store keys showRecent, recentCount). */
+object RecentPrefs {
+    var show by androidx.compose.runtime.mutableStateOf(false)
+    var count by androidx.compose.runtime.mutableStateOf(10)
+}
+
 @Composable
 fun SessionsPane(hub: ChatController, onOpenChat: () -> Unit) {
     val cs = MaterialTheme.colorScheme
@@ -228,6 +235,7 @@ fun SessionsPane(hub: ChatController, onOpenChat: () -> Unit) {
     val fab = hub.lastOpened()
     val q = query.trim().lowercase()
     val searching = q.isNotEmpty()
+    var recentOpen by remember { mutableStateOf(true) }
 
     fun groupsFor(hid: String, pg: ProfileGroup): List<Pair<Project, List<SessionItem>>> {
         val key = "$hid|${pg.profile}"
@@ -238,11 +246,14 @@ fun SessionsPane(hub: ChatController, onOpenChat: () -> Unit) {
     }
     fun hit(si: SessionItem): Boolean = !searching ||
         listOfNotNull(si.session.title, si.session.preview, si.session.id).any { it.lowercase().contains(q) }
+    // A project whose name or folder matches shows with all of its sessions.
+    fun pHit(p: Project): Boolean = searching && p.id != "__all" && !p.isHome &&
+        listOfNotNull(p.name, p.path).any { it.lowercase().contains(q) }
     val views: List<HV> = hostGroups.map { hg ->
         val hid = hg.host.id
         val profs = hg.profiles.map { pg ->
-            PV(pg, groupsFor(hid, pg).map { (p, l) -> p to l.filter { hit(it) } }
-                .filter { !searching || it.second.isNotEmpty() })
+            PV(pg, groupsFor(hid, pg).map { (p, l) -> p to (if (pHit(p)) l else l.filter { hit(it) }) }
+                .filter { !searching || it.second.isNotEmpty() || pHit(it.first) })
         }.filter { !searching || it.groups.isNotEmpty() }
         HV(hg, profs)
     }.filter { !searching || it.profs.isNotEmpty() }
@@ -325,24 +336,20 @@ fun SessionsPane(hub: ChatController, onOpenChat: () -> Unit) {
 
     LaunchedEffect(creating) { creating?.let { hub.pc.loadPcHome(it.hid) } }
 
-    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        // Search gets the full pane width; actions sit on their own row so nothing squashes or wraps.
-        OutlinedTextField(
-            value = query, onValueChange = { query = it }, singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text(hub.tr("desk_search_sessions", "Search sessions"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            leadingIcon = { Icon(Icons.Filled.Search, null) },
-            trailingIcon = if (query.isNotEmpty()) ({
-                IconButton(onClick = { query = "" }) { Icon(Icons.Filled.Close, hub.tr("clear", "Clear")) }
-            }) else null,
-        )
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.fillMaxSize().onKeyEvent { ev ->
+        if (ev.type == KeyEventType.KeyDown && ev.key == Key.Escape && (selMode || searching)) {
+            if (selMode) { selMode = false; sel = emptySet() } else query = ""
+            true
+        } else false
+    }) {
+        // Phone HermesTopBar: 44dp, title (app name / "n selected"), selection actions, refresh at the end.
+        Row(Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             if (selMode) {
                 val hp = selHp
                 val n = if (hp != null) pickedOf(hp).size else 0
-                IconButton(onClick = { selMode = false; sel = emptySet() }) { Icon(Icons.Filled.Close, null) }
-                Text(hub.tr("n_selected", "%d selected", n), style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                IconButton(onClick = { selMode = false; sel = emptySet() }, modifier = Modifier.size(40.dp)) { Icon(Icons.Filled.Close, null) }
+                Text(hub.tr("n_selected", "%d selected", n), Modifier.weight(1f).padding(horizontal = 4.dp),
+                    style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false)
                 IconButton(onClick = { selHp?.let { movingMany = it } }, enabled = n > 0) {
                     Icon(Icons.Filled.Folder, hub.tr("move_to_project", "Move to project"))
                 }
@@ -350,33 +357,72 @@ fun SessionsPane(hub: ChatController, onOpenChat: () -> Unit) {
                     Icon(Icons.Filled.Delete, hub.tr("delete", "Delete"))
                 }
             } else {
-                Button(onClick = { newChat() }, modifier = Modifier.weight(1f, fill = false)) {
-                    Icon(Icons.Filled.Add, null)
-                    Spacer(Modifier.width(6.dp))
-                    Text(newChatLabel(hub, fab), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                }
-                Spacer(Modifier.weight(1f))
-                IconButton(onClick = { hub.refreshAll(); hub.conn.refreshSessions() }) {
+                Text(hub.s("app_name"), Modifier.weight(1f).padding(horizontal = 10.dp),
+                    style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false)
+                IconButton(onClick = { hub.refreshAll(); hub.conn.refreshSessions() }, modifier = Modifier.size(40.dp)) {
                     Icon(Icons.Filled.Refresh, hub.tr("refresh", "Refresh"))
                 }
             }
         }
-        notice?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = cs.primary, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-        if (hub.loading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        notice?.let { Text(it, Modifier.padding(horizontal = 10.dp), style = MaterialTheme.typography.labelMedium, color = cs.primary, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+        if (hub.loading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) else Spacer(Modifier.height(4.dp))
 
-        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+        LazyColumn(Modifier.fillMaxSize()) {
             if (hostGroups.isEmpty()) item(key = "none") {
                 Text(hub.tr("desk_no_hosts", "No hosts yet. Add one on the Hosts page."))
+            }
+            item(key = "search", contentType = "search") {
+                OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                    placeholder = { Text(hub.tr("desk_search_sessions", "Search sessions")) }, singleLine = true,
+                    leadingIcon = { Icon(Icons.Filled.Search, null) },
+                    trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Filled.Close, hub.tr("cancel", "Cancel")) } },
+                    textStyle = MaterialTheme.typography.bodyMedium)
+            }
+            if (RecentPrefs.show && !searching) {
+                val recent = hostGroups.flatMap { hg -> hg.profiles.flatMap { it.sessions } }
+                    .sortedByDescending { it.session.lastActive ?: 0.0 }.take(RecentPrefs.count)
+                if (recent.isNotEmpty()) {
+                    item(key = "recent:h", contentType = "prof") {
+                        Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 34.dp).height(IntrinsicSize.Min)
+                            .background(cs.surface).clickable { recentOpen = !recentOpen }.padding(end = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.width(4.dp).fillMaxHeight().background(cs.tertiary))
+                            Icon(if (recentOpen) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null, Modifier.padding(start = 8.dp, end = 6.dp).size(18.dp))
+                            Text(hub.tr("recent_chats", "Recent chats"), style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold, color = cs.tertiary)
+                        }
+                        HorizontalDivider()
+                    }
+                    if (recentOpen) items(recent, key = { "recent:${it.hostId}|${it.profile}|${it.session.id}" }, contentType = { "sess" }) { si ->
+                        val s = si.session
+                        val sHp = HP(si.hostId, si.profile)
+                        val hostName = hub.conn.registry.host(si.hostId)?.let { hub.conn.registry.displayName(it) } ?: si.hostId
+                        val time = s.lastActive?.let { Formats.fmtTime((it * 1000).toLong()) } ?: ""
+                        val busyR = s.id in hub.busyIds(si.hostId, si.profile)
+                        Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).clickable { openRow(sHp, s) }.padding(start = 16.dp, end = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text((if (busyR) "⏳ " else "") + (s.title ?: s.preview ?: s.id), style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(si.profile + " · " + hostName, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, maxLines = 1)
+                            }
+                            Text(time + " · " + s.count, Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelSmall,
+                                color = cs.onSurfaceVariant, maxLines = 1)
+                        }
+                    }
+                }
             }
             for (hv in views) {
                 val hg = hv.hg
                 val hid = hg.host.id
-                val hOpen = searching || openHosts[hid] == true
+                val hOpen = searching || hid in hub.expandedHosts
                 val dim = if (hg.offline) 0.55f else 1f
                 item(key = "host:$hid", contentType = "host") {
                     HostHeader(
                         name = hub.conn.registry.displayName(hg.host), status = hg.status, open = hOpen,
-                        onToggle = { openHosts[hid] = !hOpen },
+                        active = hid == hub.conn.registry.activeHostId, offlineLabel = hub.tr("host_offline", "offline"),
+                        onToggle = { hub.toggleHost(hid) },
                     )
                 }
                 if (hOpen) {
@@ -385,7 +431,7 @@ fun SessionsPane(hub: ChatController, onOpenChat: () -> Unit) {
                         val prof = pg.profile
                         val hp = HP(hid, prof)
                         val pKey = "$hid|$prof"
-                        val profOpen = searching || openProfiles[pKey] == true
+                        val profOpen = searching || pKey in hub.expandedProfiles
                         val live: Set<String> = hub.conn.connection(hid)?.liveKeys?.get(prof).orEmpty()
                         val busy: Set<String> = hub.busyIds(hid, prof)
                         val projCount = pg.projects.count { !it.isHome && !it.archived }
@@ -393,14 +439,14 @@ fun SessionsPane(hub: ChatController, onOpenChat: () -> Unit) {
                             ProfileRow(
                                 hub = hub, prof = prof, open = profOpen, projCount = if (profOpen) projCount else null,
                                 live = live.isNotEmpty(), dim = dim,
-                                onToggle = { openProfiles[pKey] = !profOpen },
+                                onToggle = { hub.toggleProfile(hid, prof) },
                                 onAction = { onProfAction(hp, it) },
                             )
                         }
                         if (profOpen) {
                             for ((p, list) in pv.groups) {
                                 val okey = "$pKey:${p.id}"
-                                val isOpen = p.id == "__all" || p.isHome || searching || openProjects[okey] == true
+                                val isOpen = p.id == "__all" || p.isHome || searching || hub.projectOpen(hid, prof, p.id)
                                 if (p.id != "__all" && !p.isHome) {
                                     item(key = "h:$okey", contentType = "proj") {
                                         ProjectRow(
@@ -408,7 +454,7 @@ fun SessionsPane(hub: ChatController, onOpenChat: () -> Unit) {
                                             active = p.id == hub.proj.loadSnap(prof, hid)?.third,
                                             fabPicked = fab == Triple(hid, prof, p.id),
                                             live = list.any { it.session.id in live },
-                                            onToggle = { openProjects[okey] = !isOpen },
+                                            onToggle = { hub.toggleProject(hid, prof, p.id) },
                                             onAction = { onProjAction(PR(hp, p), it) },
                                         )
                                     }
@@ -440,7 +486,14 @@ fun SessionsPane(hub: ChatController, onOpenChat: () -> Unit) {
                     }
                 }
             }
-            item(key = "end-space") { Spacer(Modifier.height(24.dp)) }
+            item(key = "fab-space") { Spacer(Modifier.height(88.dp)) }
+        }
+        if (!selMode) ExtendedFloatingActionButton(
+            onClick = { newChat() },
+            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+            icon = { Icon(Icons.Filled.Add, null) },
+            text = { Text(newChatLabel(hub, fab), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        )
         }
     }
 
@@ -476,7 +529,7 @@ fun SessionsPane(hub: ChatController, onOpenChat: () -> Unit) {
 
     movingMany?.let { hp ->
         MoveDialog(
-            targets = hub.proj.moveTargets(hp.hid, hp.prof), current = null,
+            hub = hub, targets = hub.proj.moveTargets(hp.hid, hp.prof), current = null,
             onPick = { p ->
                 hub.proj.moveManyToProject(pickedOf(hp), p, hp.hid, hp.prof)
                 movingMany = null; selMode = false; sel = emptySet()
@@ -488,7 +541,7 @@ fun SessionsPane(hub: ChatController, onOpenChat: () -> Unit) {
     moving?.let { r ->
         val targets = hub.proj.moveTargets(r.hp.hid, r.hp.prof)
         MoveDialog(
-            targets = targets, current = targets.find { r.s.id in it.sessionIds },
+            hub = hub, targets = targets, current = targets.find { r.s.id in it.sessionIds },
             onPick = { p -> hub.proj.moveToProject(r.s, p, r.hp.hid, r.hp.prof); moving = null },
             onDismiss = { moving = null },
         )
@@ -518,7 +571,7 @@ fun SessionsPane(hub: ChatController, onOpenChat: () -> Unit) {
 // ---- Rows ----
 
 @Composable
-private fun HostHeader(name: String, status: HostStatus, open: Boolean, onToggle: () -> Unit) {
+private fun HostHeader(name: String, status: HostStatus, open: Boolean, active: Boolean, offlineLabel: String, onToggle: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val offline = status == HostStatus.OFFLINE
     val dot = when (status) {
@@ -530,7 +583,7 @@ private fun HostHeader(name: String, status: HostStatus, open: Boolean, onToggle
     val hovered by hover.collectIsHoveredAsState()
     Row(
         Modifier.fillMaxWidth().height(40.dp)
-            .background(if (hovered) cs.surfaceVariant else cs.surfaceContainerHigh)
+            .background(if (active) cs.primaryContainer.copy(alpha = 0.45f) else if (hovered) cs.surfaceVariant else cs.surfaceContainerHigh)
             .hoverable(hover)
             .clickable(onClick = onToggle)
             .padding(start = 10.dp, end = 8.dp),
@@ -543,9 +596,9 @@ private fun HostHeader(name: String, status: HostStatus, open: Boolean, onToggle
             color = if (offline) cs.outline else cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         if (offline) Text(
-            "offline", Modifier.padding(end = 6.dp), style = MaterialTheme.typography.labelSmall, color = cs.outline,
+            offlineLabel, Modifier.padding(end = 6.dp), style = MaterialTheme.typography.labelSmall, color = cs.outline,
         )
-        Icon(if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, null, Modifier.size(20.dp))
+        Icon(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null, Modifier.size(20.dp))
     }
     HorizontalDivider()
 }
@@ -569,7 +622,7 @@ private fun ProfileRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.width(4.dp).fillMaxHeight().background(cs.primary))
-        Icon(if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, null,
+        Icon(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null,
             Modifier.padding(start = 8.dp, end = 6.dp).size(18.dp))
         Column {
             Text(prof, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = cs.primary)
@@ -619,11 +672,11 @@ private fun ProjectRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.width(3.dp).fillMaxHeight().background(cs.secondary))
-        Icon(if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, null,
+        Icon(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null,
             Modifier.padding(start = 4.dp, end = 6.dp).size(16.dp))
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                if (p.isHome) "Home" else p.name, Modifier.weight(1f, fill = false),
+                if (p.isHome) hub.tr("home", "Home") else p.name, Modifier.weight(1f, fill = false),
                 style = MaterialTheme.typography.bodySmall, color = cs.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             Text(count.toString(), Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
@@ -756,10 +809,10 @@ private fun SessionRow(
 // ---- Dialogs ----
 
 @Composable
-private fun MoveDialog(targets: List<Project>, current: Project?, onPick: (Project) -> Unit, onDismiss: () -> Unit) {
+private fun MoveDialog(hub: ChatController, targets: List<Project>, current: Project?, onPick: (Project) -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Move to project") },
+        title = { Text(hub.tr("move_to_project", "Move to project")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 targets.forEach { p ->
@@ -770,8 +823,8 @@ private fun MoveDialog(targets: List<Project>, current: Project?, onPick: (Proje
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text(if (p.isHome) "Home" else p.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(p.path ?: p.homeCwd ?: "No folder", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            Text(if (p.isHome) hub.tr("home", "Home") else p.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(p.path ?: p.homeCwd ?: hub.tr("move_no_folder", "No folder"), maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         if (p == current) Icon(Icons.Filled.Check, null)
@@ -780,7 +833,7 @@ private fun MoveDialog(targets: List<Project>, current: Project?, onPick: (Proje
             }
         },
         confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(hub.tr("cancel", "Cancel")) } },
     )
 }
 

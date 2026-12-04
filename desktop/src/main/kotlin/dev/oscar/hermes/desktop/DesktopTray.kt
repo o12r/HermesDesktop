@@ -1,17 +1,27 @@
 package dev.oscar.hermes.desktop
 
 import java.awt.Color
-import java.awt.Font
+import javax.imageio.ImageIO
 import java.awt.MenuItem
 import java.awt.PopupMenu
 import java.awt.RenderingHints
 import java.awt.SystemTray
 import java.awt.TrayIcon
 import java.awt.image.BufferedImage
+import dev.oscar.hermes.HostStatus
 
 /** System tray icon: Open / Quit menu and OS balloon notifications. Does nothing if the shell has no tray. */
 object DesktopTray {
     private var icon: TrayIcon? = null
+    private var dark = true
+    private var state = HostStatus.OFFLINE   // ONLINE = all hosts connected, CONNECTING = partly, OFFLINE = all offline / none paired
+
+    /** Redraws the tray icon for the app theme and the aggregate host status. Cheap no-op when nothing changed. */
+    fun update(dark: Boolean, state: HostStatus) {
+        if (dark == this.dark && state == this.state && icon != null) return
+        this.dark = dark; this.state = state
+        icon?.image = makeIcon()
+    }
 
     fun install(
         tooltip: String,
@@ -45,15 +55,20 @@ object DesktopTray {
     }
 
     private fun makeIcon(): BufferedImage {
+        val res = "/hermes_${if (dark) "dark" else "light"}_32.png"
         val img = BufferedImage(32, 32, BufferedImage.TYPE_INT_ARGB)
         val g = img.createGraphics()
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
-        g.color = Color(0x1F, 0x6F, 0xEB)
-        g.fillRoundRect(0, 0, 32, 32, 8, 8)
-        g.color = Color.WHITE
-        g.font = Font(Font.SANS_SERIF, Font.BOLD, 22)
-        val fm = g.fontMetrics
-        g.drawString("H", (32 - fm.stringWidth("H")) / 2, (32 - fm.height) / 2 + fm.ascent)
+        g.drawImage(ImageIO.read(DesktopTray::class.java.getResource(res)), 0, 0, null)
+        // Status dot, bottom-right, dark rim (same as the relay tray).
+        g.color = Color.BLACK
+        g.fillOval(15, 15, 17, 17)
+        g.color = when (state) {
+            HostStatus.ONLINE -> Color(46, 190, 80)
+            HostStatus.CONNECTING -> Color(240, 180, 0)
+            HostStatus.OFFLINE -> Color(230, 50, 50)
+        }
+        g.fillOval(17, 17, 13, 13)
         g.dispose()
         return img
     }

@@ -26,8 +26,11 @@ import kotlin.system.exitProcess
  * hotfix.json of [HOTFIX_REPO] on main. UpdateInfo.apkUrl carries the MSI URL.
  */
 class DesktopUpdater(private val dataDir: File) : Updater {
-    override val currentCode: Int = 1
-    override val currentName: String = "1.0.0"
+    private val version = java.util.Properties().apply {
+        DesktopUpdater::class.java.getResourceAsStream("/desktop_version.properties")!!.use { load(it) }
+    }
+    override val currentCode: Int = version.getProperty("code").toInt()
+    override val currentName: String = version.getProperty("name")
 
     /** Translation hook set by the UI (key, English fallback); keeps this class free of UI types. */
     @Volatile var tr: (String, String) -> String = { _, f -> f }

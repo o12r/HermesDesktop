@@ -1,6 +1,10 @@
 package dev.oscar.hermes.desktop
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.draganddrop.dragAndDropTarget
 import androidx.compose.foundation.layout.Box
@@ -163,23 +167,40 @@ fun PcFilesPanel(hub: ChatController, hostId: String) {
         }
     }
 
-    Column(Modifier.fillMaxWidth().dragAndDropTarget(shouldStartDragAndDrop = { it.dragData() is DragData.FilesList }, target = dropTarget)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.fillMaxSize().dragAndDropTarget(shouldStartDragAndDrop = { it.dragData() is DragData.FilesList }, target = dropTarget)) {
+        var more by remember { mutableStateOf(false) }
+        Row(Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { load(parent ?: "") }, Modifier.size(40.dp), enabled = path.isNotEmpty() && !busy) { Icon(Icons.AutoMirrored.Filled.ArrowBack, hub.s("pf_up")) }
             IconButton(onClick = { load("C:\\") }, Modifier.size(40.dp), enabled = !busy) { Icon(Icons.Default.Home, hub.s("pf_home")) }
-            OutlinedTextField(typed, { typed = it }, Modifier.weight(1f), singleLine = true,
-                placeholder = { Text(hub.s("pf_drives")) },
+            BasicTextField(typed, { typed = it }, Modifier.weight(1f).height(36.dp), singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                keyboardActions = KeyboardActions(onGo = { load(typed.trim().trim('"')) }))
+                keyboardActions = KeyboardActions(onGo = { load(typed.trim().trim('"')) }),
+                decorationBox = { inner ->
+                    Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxSize()) {
+                        Box(Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.CenterStart) {
+                            if (typed.isEmpty()) Text(hub.s("pf_drives"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            inner()
+                        }
+                    }
+                })
             IconButton(onClick = { load(typed.trim().trim('"')) }, Modifier.size(40.dp)) { Icon(Icons.Default.ArrowForward, hub.s("pf_go")) }
             IconButton(onClick = { load(path) }, Modifier.size(40.dp), enabled = !busy) { Icon(Icons.Default.Refresh, hub.s("pf_refresh")) }
-            IconButton(onClick = { nameDlg = "new" to null }, Modifier.size(40.dp), enabled = path.isNotEmpty() && !busy) { Icon(Icons.Default.CreateNewFolder, hub.s("pf_new_folder")) }
-            IconButton(onClick = { pickAndUpload() }, Modifier.size(40.dp), enabled = path.isNotEmpty() && !busy) { Icon(Icons.Default.Upload, hub.s("pf_upload")) }
+            Box {
+                IconButton(onClick = { more = true }, Modifier.size(40.dp), enabled = path.isNotEmpty() && !busy) { Icon(Icons.Default.MoreVert, null) }
+                DropdownMenu(more, { more = false }) {
+                    DropdownMenuItem(text = { Text(hub.s("pf_new_folder")) }, leadingIcon = { Icon(Icons.Default.CreateNewFolder, null) },
+                        onClick = { more = false; nameDlg = "new" to null })
+                    DropdownMenuItem(text = { Text(hub.s("pf_upload")) }, leadingIcon = { Icon(Icons.Default.Upload, null) },
+                        onClick = { more = false; pickAndUpload() })
+                }
+            }
         }
         if (path.isNotEmpty()) Text(hub.tr("desk_pc_drop_hint", "Drop files here to upload them to this folder."), style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        err?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(8.dp)) }
+        err?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
         note?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 8.dp)) }
 
         @Composable fun row(e: PcEntry, section: String) {
@@ -188,27 +209,28 @@ fun PcFilesPanel(hub: ChatController, hostId: String) {
             val mk = "$section|$full"
             Box {
                 Row(Modifier.fillMaxWidth().heightIn(min = 44.dp)
-                    .clickable(enabled = e.dir) { load(full) }
-                    .padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    .combinedClickable(onClick = { if (e.dir) load(full) else menuFor = mk }, onLongClick = { menuFor = mk })
+                    .padding(horizontal = 14.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(if (e.dir) (if (section == "quick") Icons.Default.PushPin else Icons.Default.Folder) else Icons.AutoMirrored.Filled.InsertDriveFile, null, Modifier.size(22.dp))
-                    Spacer(Modifier.width(12.dp))
+                    Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text(e.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
                         val sub = if (e.dir) (if (section == "quick") full else null) else Inbox.sizeText(e.size)
                         if (sub != null) Text(sub, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    if (!e.dir && canEdit) IconButton(onClick = {
-                        scope.launch {
-                            busy = true; err = null
-                            try { hub.pc.fsDownload(full, e.name, hostId); note = hub.s("pf_downloaded", e.name) }
-                            catch (x: CancellationException) { throw x }
-                            catch (x: Exception) { err = x.message ?: x.toString() }
-                            finally { busy = false }
-                        }
-                    }, Modifier.size(36.dp), enabled = !busy) { Icon(Icons.Default.Download, hub.s("pf_download"), Modifier.size(20.dp)) }
-                    IconButton(onClick = { menuFor = mk }, Modifier.size(36.dp)) { Icon(Icons.Default.MoreVert, null, Modifier.size(20.dp)) }
                 }
                 DropdownMenu(menuFor == mk, { menuFor = null }) {
+                    if (!e.dir && canEdit) DropdownMenuItem(text = { Text(hub.s("pf_download")) }, leadingIcon = { Icon(Icons.Default.Download, null) },
+                        onClick = {
+                            menuFor = null
+                            scope.launch {
+                                busy = true; err = null
+                                try { hub.pc.fsDownload(full, e.name, hostId); note = hub.s("pf_downloaded", e.name) }
+                                catch (x: CancellationException) { throw x }
+                                catch (x: Exception) { err = x.message ?: x.toString() }
+                                finally { busy = false }
+                            }
+                        })
                     if (e.dir) DropdownMenuItem(text = { Text(hub.s(if (section == "quick") "pf_unpin" else "pf_pin")) }, leadingIcon = { Icon(Icons.Default.PushPin, null) },
                         onClick = {
                             menuFor = null
@@ -229,12 +251,12 @@ fun PcFilesPanel(hub: ChatController, hostId: String) {
                 }
             }
         }
-        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 520.dp)) {
-            if (path.isEmpty() && quick.isNotEmpty()) item(key = "h-drives") { Text(hub.s("pf_drives"), Modifier.padding(start = 12.dp, top = 8.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+            if (path.isEmpty() && quick.isNotEmpty()) item(key = "h-drives") { Text(hub.s("pf_drives"), Modifier.padding(start = 16.dp, top = 8.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) }
             if (items.isEmpty() && !busy && err == null) item(key = "empty") { Text(hub.s("pf_empty"), Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium) }
             items(items, key = { "i|" + (it.path ?: it.name) }) { row(it, "item") }
             if (path.isEmpty() && quick.isNotEmpty()) {
-                item(key = "h-quick") { Text(hub.s("pf_quick"), Modifier.padding(start = 12.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) }
+                item(key = "h-quick") { Text(hub.s("pf_quick"), Modifier.padding(start = 16.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) }
                 items(quick, key = { "q|" + it.path }) { row(it, "quick") }
             }
         }
