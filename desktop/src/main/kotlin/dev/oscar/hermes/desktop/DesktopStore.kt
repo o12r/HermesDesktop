@@ -109,6 +109,14 @@ class DesktopStore(dir: File) : Store {
     override var fontScale: Float
         get() = rd("fontScale")?.toFloatOrNull() ?: 1f
         set(v) = wr("fontScale", v.toString())
+    /** Appearance: UI font family name; empty = default. */
+    var appFont: String
+        get() = rd("app_font") ?: ""
+        set(v) = wr("app_font", v)
+    /** Appearance: custom accent colour "#RRGGBB"; empty = follow the Windows accent colour. */
+    var accent: String
+        get() = rd("accent_color") ?: ""
+        set(v) = wr("accent_color", v)
     /** Max split panes (1..3), Appearance setting. */
     var paneCount: Int
         get() = (rd("paneCount")?.toIntOrNull() ?: 1).coerceIn(1, 3)

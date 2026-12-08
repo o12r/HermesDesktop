@@ -50,9 +50,11 @@ class DesktopUpdater(private val dataDir: File) : Updater {
 
     init { runCatching { cleanup() } }
 
-    private fun getText(r: Request): String? = runCatching {
-        http.newCall(r).execute().use { if (it.isSuccessful) it.body!!.string() else null }
-    }.getOrNull()
+    /** Body of a 2xx response; throws (network error or "HTTP <code>") so a failed check is never shown as up to date. */
+    private fun fetch(r: Request): String =
+        http.newCall(r).execute().use { if (it.isSuccessful) it.body!!.string() else throw java.io.IOException("HTTP ${it.code}") }
+
+    private fun getText(r: Request): String? = runCatching { fetch(r) }.getOrNull()
 
     private fun semver(v: String): Int {
         val p = Regex("""\d+""").findAll(v.substringBefore('-')).map { it.value.toInt() }.toList()
@@ -60,10 +62,10 @@ class DesktopUpdater(private val dataDir: File) : Updater {
     }
 
     override suspend fun check(): UpdateInfo? = withContext(Dispatchers.IO) {
-        val body = getText(Request.Builder().url("https://api.github.com/repos/$DESKTOP_REPO/releases/latest")
-            .header("Accept", "application/vnd.github+json").header("User-Agent", "HermesDesktop").build()) ?: return@withContext null
+        val body = fetch(Request.Builder().url("https://api.github.com/repos/$DESKTOP_REPO/releases/latest")
+            .header("Accept", "application/vnd.github+json").header("User-Agent", "HermesDesktop").build())
         val o = JSONObject(body)
-        val assets = o.optJSONArray("assets") ?: return@withContext null
+        val assets = o.optJSONArray("assets") ?: throw java.io.IOException("release has no assets")
         val tag = o.optString("tag_name").removePrefix("v")
         for (i in 0 until assets.length()) {
             val a = assets.getJSONObject(i); val name = a.optString("name")
@@ -83,7 +85,23 @@ class DesktopUpdater(private val dataDir: File) : Updater {
 
     override suspend fun hotfix(): Hotfix = withContext(Dispatchers.IO) {
         val t = getText(Request.Builder().url("https://raw.githubusercontent.com/$HOTFIX_REPO/main/hotfix.json").build())
-        t?.let { runCatching { Hotfix.parse(JSONObject(it)) }.getOrNull() } ?: Hotfix.NONE
+        t?.let { runCatching { parseHotfix(JSONObject(it)) }.getOrNull() } ?: Hotfix.NONE
+    }
+
+    /**
+     * Optional "desktop" node of hotfix.json overrides the top-level keys (banner, min_version_code, relay_url,
+     * features); keys it omits fall back to the top-level values. Without the node the top level applies as before.
+     */
+    private fun parseHotfix(root: JSONObject): Hotfix {
+        val d = root.optJSONObject("desktop") ?: return Hotfix.parse(root)
+        val m = JSONObject(root.toString())
+        m.remove("desktop")
+        for (k in d.keys()) {
+            val dv = d.get(k)
+            val cur = m.opt(k)
+            if (dv is JSONObject && cur is JSONObject) { for (k2 in dv.keys()) cur.put(k2, dv.get(k2)) } else m.put(k, dv)
+        }
+        return Hotfix.parse(m)
     }
 
     /** Download the MSI (resumable, verified), launch msiexec, then exit the app. */

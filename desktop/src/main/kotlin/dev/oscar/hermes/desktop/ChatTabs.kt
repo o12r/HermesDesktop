@@ -9,6 +9,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.InputChip
@@ -17,6 +21,8 @@ import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -29,13 +35,17 @@ import androidx.compose.ui.unit.sp
 import dev.oscar.hermes.Chat
 import dev.oscar.hermes.ChatController
 import dev.oscar.hermes.Screen
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.onPointerEvent
+import kotlinx.coroutines.launch
 import java.util.IdentityHashMap
 
 /**
  * Open chats as tabs. ⏳ = Hermes working, ❓ = approval/clarify waiting, ✎ = unsent draft, 🔒 = read-only.
  * Click switches, × closes (the PC session is kept), ＋ opens the session list.
- * Drag-to-reorder from Android is not ported yet.
+ * Drag a tab sideways to reorder (as on Android).
  */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 fun ChatTabs(hub: ChatController, ui: DesktopUi, index: Int, modifier: Modifier = Modifier, global: Boolean = false) {
     val reg = hub.conn.registry
@@ -46,8 +56,17 @@ fun ChatTabs(hub: ChatController, ui: DesktopUi, index: Int, modifier: Modifier 
     fun keyOf(c: Chat): String = keys.getOrPut(c) { java.util.UUID.randomUUID().toString() }
     val pane = if (global) ui.layout.active else ui.layout.panes[index]
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val wheelScope = androidx.compose.runtime.rememberCoroutineScope()
+    var dragKey by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    var dragOff by remember { androidx.compose.runtime.mutableStateOf(0f) }
     LazyRow(state = listState, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = modifier) {
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = modifier.onPointerEvent(PointerEventType.Scroll) { ev ->
+            // Mouse wheel scrolls the tab strip sideways.
+            val d = ev.changes.firstOrNull()?.scrollDelta ?: return@onPointerEvent
+            wheelScope.launch { listState.dispatchRawDelta((d.y + d.x) * 60f) }
+            ev.changes.forEach { it.consume() }
+        }) {
         items(hub.tabs.filter { it.page == null }, key = { keyOf(it) }) { c ->
             val sel = pane.page == DesktopPage.Chat && pane.chat === c
             val label = buildString {
@@ -56,13 +75,42 @@ fun ChatTabs(hub: ChatController, ui: DesktopUi, index: Int, modifier: Modifier 
                 }
                 if (c.readOnly && c.page == null) append("🔒 ")
                 if (c.streaming) append("⏳ ")
+                c.id?.let { cid -> hub.enabledFeatures.firstNotNullOfOrNull { f -> f.tabBadge(cid) }?.let { append(it) } }
                 if (c.approval != null || c.clarify != null) append("❓ ")
                 append(c.title?.takeIf { it.isNotBlank() } ?: newChat)
                 if (!sel && c.draft.isNotBlank()) append(" ✎")
             }
-            Box {
+            val dragging = dragKey == keyOf(c)
+            Box(Modifier.zIndex(if (dragging) 1f else 0f).graphicsLayer { translationX = if (dragging) dragOff else 0f }) {
                 CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
                     InputChip(
+                        modifier = Modifier.pointerInput(c) {
+                            detectDragGestures(
+                                onDragStart = { dragKey = keyOf(c); dragOff = 0f },
+                                onDragEnd = { dragKey = null; dragOff = 0f },
+                                onDragCancel = { dragKey = null; dragOff = 0f },
+                                onDrag = { ch, d ->
+                                    ch.consume(); dragOff += d.x
+                                    val shown = hub.tabs.filter { it.page == null }
+                                    val i = shown.indexOfFirst { it === c }
+                                    val items = listState.layoutInfo.visibleItemsInfo
+                                    val me = items.firstOrNull { it.key == keyOf(c) }
+                                    if (i >= 0 && me != null) {
+                                        val center = me.offset + me.size / 2f + dragOff
+                                        val other = items.firstOrNull { it.index != i && it.index < shown.size && center >= it.offset.toFloat() && center <= (it.offset + it.size).toFloat() }
+                                        if (other != null) {
+                                            val target = shown[other.index]
+                                            val from = hub.tabs.indexOfFirst { it === c }
+                                            val to = hub.tabs.indexOfFirst { it === target }
+                                            if (from >= 0 && to >= 0) {
+                                                hub.tabs.add(to, hub.tabs.removeAt(from))
+                                                val shift = other.size + 6.dp.toPx()
+                                                dragOff += if (other.index > i) -shift else shift
+                                            }
+                                        }
+                                    }
+                                })
+                        },
                         selected = sel,
                         onClick = {
                             if (global) { hub.switchTo(c); ui.layout.openChatTarget(hub) }

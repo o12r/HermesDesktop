@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CallSplit
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
@@ -62,6 +63,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.animation.core.animateFloat
 import dev.oscar.hermes.Approval
 import dev.oscar.hermes.Chat
 import dev.oscar.hermes.ChatController
@@ -95,7 +97,7 @@ internal fun MessageRow(hub: ChatController, c: Chat, m: UiMsg, live: Boolean = 
         Surface(shape = RectangleShape, color = if (user) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.background,
             modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 2.dp), horizontalAlignment = Alignment.Start) {
-                if (user) UserBody(hub, m.text) else AssistantBody(hub, m, live)
+                if (user) UserBody(hub, m.text) else AssistantBody(hub, c, m, live)
                 if (m.failed) FailedActions(hub, c, m) else MessageActions(hub, c, m)
             }
         }
@@ -109,9 +111,15 @@ private fun TaskCard(hub: ChatController, t: TaskInfo) {
     if (t.status == "running") LaunchedEffect(t) { while (true) { kotlinx.coroutines.delay(1000); now = System.currentTimeMillis() } }
     val secs = ((if (t.status == "running") now else t.endedAt) - t.startedAt).coerceAtLeast(0) / 1000
     val status = hub.tr(when (t.status) { "running" -> "task_running"; "failed" -> "task_failed"; "stopped" -> "task_stopped"; else -> "task_done" }, t.status)
-    val goal = t.chat.title.orEmpty()
+    val goal = (t.chat.messages.firstOrNull { it.role == "system" }?.text ?: t.chat.title.orEmpty()).replace('\n', ' ').trim()
+    val result = if (t.kind == "sa" && t.status != "running") t.chat.messages.lastOrNull { it.role == "assistant" }?.text.orEmpty().replace('\n', ' ').trim() else ""
     val kind = hub.tr(when (t.kind) { "bg" -> "task_background"; "proc" -> "task_process"; else -> "task_subagent" }, t.kind)
-    Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.secondaryContainer,
+    val running = t.status == "running"
+    val pulse by androidx.compose.animation.core.rememberInfiniteTransition(label = "task").animateFloat(initialValue = 0.35f, targetValue = 1f, animationSpec =
+        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(900), androidx.compose.animation.core.RepeatMode.Reverse), label = "p")
+    Surface(shape = RoundedCornerShape(10.dp),
+        color = if (running) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer,
+        border = if (running) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = pulse)) else null,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp).clickable { hub.msg.openTask(t) }) {
         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(if (t.kind == "sa") "\uD83E\uDD16" else "\u2699", Modifier.padding(end = 8.dp))
@@ -121,6 +129,7 @@ private fun TaskCard(hub: ChatController, t: TaskInfo) {
                 Text(status + if (secs > 0 || t.status == "running") " \u00B7 " + (if (secs >= 60) "${secs / 60}m ${secs % 60}s" else "${secs}s") else "",
                     style = MaterialTheme.typography.labelSmall,
                     color = if (t.status == "failed") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSecondaryContainer)
+                if (result.isNotBlank()) Text(result, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
                 if (t.kind == "proc" && t.status == "running") {
                     val pc = t.percent
                     if (pc != null) LinearProgressIndicator(progress = { (pc / 100.0).toFloat().coerceIn(0f, 1f) }, Modifier.fillMaxWidth().padding(top = 4.dp))
@@ -152,12 +161,12 @@ private fun AnsweredClarifyCard(hub: ChatController, items: List<dev.oscar.herme
 
 /** An assistant reply: every text segment in order, then the collapsible thinking / tool details at the bottom. */
 @Composable
-private fun AssistantBody(hub: ChatController, m: UiMsg, live: Boolean) {
-    if (m.steps.none { it.kind == "text" }) ReplyText(hub, m.raw ?: m.text, live, placeholder = true)
+private fun AssistantBody(hub: ChatController, c: Chat, m: UiMsg, live: Boolean) {
+    if (m.steps.none { it.kind == "text" }) ReplyText(hub, c, m.raw ?: m.text, live, placeholder = true)
     dev.oscar.hermes.splitAtClarify(m.steps).forEach { ch ->
-        ch.steps.filter { it.kind == "text" }.forEach { st -> ReplyText(hub, st.detail, live) }
+        ch.steps.filter { it.kind == "text" }.forEach { st -> ReplyText(hub, c, st.detail, live) }
         val details = ch.steps.filter { it.kind != "text" }
-        if (details.isNotEmpty()) StepsView(hub, details, live)
+        if (details.isNotEmpty()) StepsView(hub, c, details, live)
         ch.clarify?.let { AnsweredClarifyCard(hub, it) }
     }
     if (m.steps.none { it.kind != "text" && it.kind != "clarify" } && m.tools.isNotEmpty()) Text("\uD83D\uDD27 " + m.tools.joinToString(", "), style = MaterialTheme.typography.labelSmall)
@@ -184,22 +193,33 @@ private fun UserBody(hub: ChatController, text: String) {
 
 /** Reply text in order, with each MEDIA reference replaced by its file card (image thumbnail when local) at that spot. */
 @Composable
-private fun ReplyText(hub: ChatController, raw: String, live: Boolean, placeholder: Boolean = false) {
+private fun ReplyText(hub: ChatController, c: Chat, raw: String, live: Boolean, placeholder: Boolean = false) {
     val segs = remember(raw, live) { Internal.segments(raw, live).filter { it !is ReplyPart.Text || it.s.isNotBlank() } }
     if (segs.isEmpty()) { if (placeholder) ChatMarkdown("\u2026", hub.s("copy")); return }
     segs.forEach { sg -> when (sg) {
-        is ReplyPart.Text -> ChatMarkdown(sg.s, hub.s("copy"))
+        is ReplyPart.Text -> ChatMarkdown(sg.s, hub.s("copy"), hub.tr("copied", "Copied"))
         is ReplyPart.Media -> {
             val img = localImage(sg.path)
             if (img != null) ImageThumb(img)
-            else Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.CenterStart) { FileCard(hub, sg.path) }
+            else if (File(sg.path).isFile) Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.CenterStart) { FileCard(hub, sg.path) }
+            else {
+                // Not a local path: the file lives on the PC. Same card as an Inbox file; state comes from the PC file records by name.
+                val name = Internal.fileName(sg.path)
+                val sid = c.id.orEmpty()
+                val hid = c.hostId.ifEmpty { hub.activeHostId() }
+                val known = hub.pc.fileUris[hub.pc.fileKey(hid, c.profile, sid, name)] ?: hub.pc.fileUris[hub.pc.fileKey(hid, null, sid, name)]
+                val stored = remember(sid, name) { runCatching { hub.pc.store.sessionFiles(sid).lastOrNull { it.first == name }?.second }.getOrNull() }
+                val uri = (known ?: stored)?.takeIf { it.isNotBlank() }
+                val fm = remember(name, uri, sid, hid) { UiMsg("file", name, file = uri, hostId = hid, session = c.id) }
+                Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.CenterStart) { PcFileBubble(hub, fm, hid) }
+            }
         }
     } }
 }
 
 /** Hermes's thinking and tool calls behind a reply: collapsed by default, each tool's output collapsible too (phone StepsView). */
 @Composable
-private fun StepsView(hub: ChatController, steps: List<Step>, live: Boolean) {
+private fun StepsView(hub: ChatController, c: Chat, steps: List<Step>, live: Boolean) {
     var userOpen by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(live) { if (!live) userOpen = false }
     val open = userOpen ?: false
@@ -221,7 +241,7 @@ private fun StepsView(hub: ChatController, steps: List<Step>, live: Boolean) {
                     Column(Modifier.fillMaxWidth().padding(8.dp)) {
                         Text("\uD83D\uDD27 " + st.name, style = MaterialTheme.typography.labelMedium)
                         if (st.detail.isNotBlank()) Text(st.detail, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, maxLines = 12, overflow = TextOverflow.Ellipsis)
-                        dev.oscar.hermes.Steps.visionImage(st.name, st.detail)?.let { VisionThumb(hub, it) }
+                        dev.oscar.hermes.Steps.visionImage(st.name, st.detail)?.let { VisionThumb(hub, c, it) }
                         val stOut = st.output
                         when {
                             stOut == null -> Text(hub.tr("steps_running", "running\u2026"), style = MaterialTheme.typography.labelSmall)
@@ -246,8 +266,8 @@ private fun StepsView(hub: ChatController, steps: List<Step>, live: Boolean) {
 
 /** The image a vision_analyze call looked at: thumbnail (bytes cached in PcController), click opens [ZoomImage]. */
 @Composable
-private fun VisionThumb(hub: ChatController, ref: String) {
-    val hid = hub.cur.hostId.ifEmpty { hub.activeHostId() }
+private fun VisionThumb(hub: ChatController, c: Chat, ref: String) {
+    val hid = c.hostId.ifEmpty { hub.activeHostId() }
     var zoom by remember { mutableStateOf(false) }
     val res by androidx.compose.runtime.produceState<Result<androidx.compose.ui.graphics.ImageBitmap>?>(null, ref, hid) {
         value = runCatching {
@@ -282,13 +302,30 @@ private fun openWithOs(f: File) {
     runCatching { if (Desktop.isDesktopSupported() && f.exists()) Desktop.getDesktop().open(f) }
 }
 
+/** Yes/no question the app itself raises in the chat (compress after a model switch, guarded model pick). */
+@Composable
+internal fun ConfirmCard(hub: ChatController, title: String, msg: String, ok: String, cancel: String, onOk: () -> Unit, onCancel: () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.tertiaryContainer, shape = RoundedCornerShape(10.dp),
+        border = androidx.compose.foundation.BorderStroke(1.5.dp, MaterialTheme.colorScheme.tertiary), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(msg, style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(onClick = onOk) { Text(ok) }
+                TextButton(onClick = onCancel) { Text(cancel) }
+            }
+        }
+    }
+}
+
 /**
  * Approval prompt from the PC. Buttons answer the chat this card lives in: it is only rendered inside that
  * chat's transcript, and ChatPane shows exactly one chat, so answerApproval always reaches the right one.
  */
 @Composable
 internal fun ApprovalCard(hub: ChatController, a: Approval, c: Chat) {
-    Surface(color = MaterialTheme.colorScheme.tertiaryContainer, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
+    Surface(color = MaterialTheme.colorScheme.tertiaryContainer, shape = RoundedCornerShape(10.dp),
+        border = androidx.compose.foundation.BorderStroke(1.5.dp, MaterialTheme.colorScheme.tertiary), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(hub.s("hermes_asks"), style = MaterialTheme.typography.titleSmall)
             if (a.description.isNotBlank()) Text(a.description, style = MaterialTheme.typography.bodySmall)
@@ -308,7 +345,8 @@ internal fun ApprovalCard(hub: ChatController, a: Approval, c: Chat) {
 @Composable
 internal fun ClarifyCard(hub: ChatController, cl: Clarify, c: Chat) {
     val answers = remember(cl.reqId) { mutableStateMapOf<String, String>() }
-    Surface(color = MaterialTheme.colorScheme.tertiaryContainer, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
+    Surface(color = MaterialTheme.colorScheme.tertiaryContainer, shape = RoundedCornerShape(10.dp),
+        border = androidx.compose.foundation.BorderStroke(1.5.dp, MaterialTheme.colorScheme.tertiary), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(hub.s("hermes_asks"), style = MaterialTheme.typography.titleSmall)
             cl.questions.forEach { q ->
@@ -383,6 +421,8 @@ private fun ColumnScope.FailedActions(hub: ChatController, c: Chat, m: UiMsg) {
 private fun ColumnScope.MessageActions(hub: ChatController, c: Chat, m: UiMsg) {
     val clip = LocalClipboardManager.current
     var editing by remember { mutableStateOf(false) }
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) { if (copied) { delay(1500); copied = false } }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
         val mod = Modifier.size(32.dp)
         val dim = MaterialTheme.colorScheme.onSurfaceVariant
@@ -393,8 +433,9 @@ private fun ColumnScope.MessageActions(hub: ChatController, c: Chat, m: UiMsg) {
                 fmtTok((m.tokIn ?: 0) + (m.tokOut ?: 0)) + " tokens").joinToString(" \u00B7 "),
             maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall, color = dim, modifier = Modifier.padding(start = 8.dp))
         Spacer(Modifier.weight(1f))
-        IconButton(onClick = { clip.setText(AnnotatedString(Internal.stripMedia(m.text))) }, mod) {
-            Icon(Icons.Default.ContentCopy, hub.s("copy"), Modifier.size(16.dp)) }
+        IconButton(onClick = { clip.setText(AnnotatedString(Internal.stripMedia(m.text))); copied = true }, mod) {
+            if (copied) Icon(Icons.Default.Check, hub.tr("copied", "Copied"), Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+            else Icon(Icons.Default.ContentCopy, hub.s("copy"), Modifier.size(16.dp)) }
         if (m.id != null && !c.streaming) {
             if (m.role == "user") IconButton(onClick = { editing = true }, mod) { Icon(Icons.Default.Edit, hub.s("edit"), Modifier.size(16.dp)) }
             IconButton(onClick = { hub.msg.branchFrom(m, c) }, mod) { Icon(Icons.Default.CallSplit, hub.s("branch"), Modifier.size(16.dp)) }

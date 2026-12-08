@@ -75,7 +75,7 @@ import kotlinx.coroutines.launch
  * The tab row is drawn by the pane host. Desktop extras: file drag-and-drop onto the pane.
  */
 @Composable
-fun ChatPane(hub: ChatController, c: Chat, onBack: (() -> Unit)? = null) {
+fun ChatPane(hub: ChatController, c: Chat, onBack: (() -> Unit)? = null, onOpenModelSettings: () -> Unit = {}) {
     var dragOver by remember { mutableStateOf(false) }
     val dropTarget = object : DragAndDropTarget {
         override fun onStarted(event: DragAndDropEvent) { dragOver = true }
@@ -110,7 +110,7 @@ fun ChatPane(hub: ChatController, c: Chat, onBack: (() -> Unit)? = null) {
             if (task != null && task.status == "running" && task.kind != "bg" && task.ref.isNotBlank())
                 TextButton(onClick = { hub.msg.forceStop(task, c) }, Modifier.align(Alignment.CenterHorizontally)) {
                     Text(hub.tr("force_stop", "Force stop"), color = MaterialTheme.colorScheme.error) }
-        } else ChatComposer(hub, c)
+        } else ChatComposer(hub, c, onOpenModelSettings)
     }
 }
 
@@ -157,6 +157,16 @@ private fun ErrorBar(text: String, onDismiss: () -> Unit) {
     }
 }
 
+/** Number of list items after the messages that are not anchored inside a message item. */
+private fun tailItems(hub: ChatController, c: Chat): Int {
+    var n = 0
+    c.approval?.let { a -> if (a.afterUid.isEmpty() || c.messages.none { it.uid == a.afterUid }) n++ }
+    c.clarify?.let { a -> if (a.afterUid.isEmpty() || c.messages.none { it.uid == a.afterUid }) n++ }
+    if (hub.proj.compressAsk === c) n++
+    if (hub.proj.modelConfirm?.third === c) n++
+    return n
+}
+
 /** Phone transcript: per-chat remembered position, follow-bottom only while pinned, older turns load near the top. */
 @Composable
 private fun Transcript(hub: ChatController, c: Chat, modifier: Modifier) {
@@ -193,9 +203,10 @@ private fun Transcript(hub: ChatController, c: Chat, modifier: Modifier) {
         var lastScroll = 0L
         snapshotFlow {
             val m = c.messages.lastOrNull()
-            Triple(c.messages.size, m?.text?.length ?: 0, m?.steps?.size ?: 0)
-        }.collect { (size, _, _) ->
-            if (size == 0) return@collect
+            listOf(c.messages.size, m?.text?.length ?: 0, m?.steps?.size ?: 0, tailItems(hub, c), (c.approval?.reqId.hashCode() xor c.clarify?.reqId.hashCode()))
+        }.collect { v ->
+            val size = v[0] + v[3]
+            if (v[0] == 0) return@collect
             if (c.messages.lastOrNull()?.role == "user") follow = true
             if (!follow) return@collect
             if (!c.streaming) { list.scrollToItem(size - 1); list.scrollBy(1_000_000f); kotlinx.coroutines.delay(60) }
@@ -208,11 +219,26 @@ private fun Transcript(hub: ChatController, c: Chat, modifier: Modifier) {
             itemsIndexed(c.messages, key = { _, m -> m.uid }) { i, m ->
                 if (i > 0) HorizontalDivider(thickness = 0.5.dp, color = Color(0xFF9E9E9E).copy(alpha = 0.45f))
                 MessageRow(hub, c, m, live = c.streaming && i == c.messages.lastIndex)
+                // Prompts sit right after the message they arrived with, so later cards cannot jump above them.
+                val a0 = c.approval
+                if (a0 != null && a0.afterUid == m.uid) Box(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) { ApprovalCard(hub, a0, c) }
+                val cl0 = c.clarify
+                if (cl0 != null && cl0.afterUid == m.uid) Box(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) { ClarifyCard(hub, cl0, c) }
             }
             val a = c.approval
-            if (a != null) item(key = "approval-${a.reqId}") { Box(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) { ApprovalCard(hub, a, c) } }
+            if (a != null && (a.afterUid.isEmpty() || c.messages.none { it.uid == a.afterUid })) item(key = "approval-${a.reqId}") { Box(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) { ApprovalCard(hub, a, c) } }
             val cl = c.clarify
-            if (cl != null) item(key = "clarify-${cl.reqId}") { Box(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) { ClarifyCard(hub, cl, c) } }
+            if (cl != null && (cl.afterUid.isEmpty() || c.messages.none { it.uid == cl.afterUid })) item(key = "clarify-${cl.reqId}") { Box(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) { ClarifyCard(hub, cl, c) } }
+            hub.proj.compressAsk?.takeIf { it === c }?.let { ask ->
+                item(key = "compress-ask") { Box(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+                    ConfirmCard(hub, hub.s("compress_ask_title"), hub.s("compress_ask_msg", ask.ctxUsed, ask.ctxMax), hub.s("compress_now"), hub.s("cancel"),
+                        { hub.proj.answerCompress(true) }, { hub.proj.answerCompress(false) }) } }
+            }
+            hub.proj.modelConfirm?.takeIf { it.third === c }?.let { (msg, _, _) ->
+                item(key = "model-confirm") { Box(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+                    ConfirmCard(hub, hub.s("confirm_model_title"), msg, hub.s("switch_anyway"), hub.s("cancel"),
+                        { hub.proj.confirmModel(true) }, { hub.proj.confirmModel(false) }) } }
+            }
         }
         if (c.loadingOlder) Row(Modifier.align(Alignment.TopCenter).padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -221,7 +247,7 @@ private fun Transcript(hub: ChatController, c: Chat, modifier: Modifier) {
         }
         if (!follow && list.canScrollForward && c.messages.isNotEmpty())
             SmallFloatingActionButton(onClick = { follow = true
-                    jumpScope.launch { list.scrollToItem(c.messages.lastIndex); list.scrollBy(1_000_000f) } },
+                    jumpScope.launch { list.scrollToItem((c.messages.size + tailItems(hub, c) - 1).coerceAtLeast(0)); list.scrollBy(1_000_000f) } },
                 modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp)) {
                 Icon(Icons.Default.KeyboardArrowDown, hub.tr("jump_newest", "Jump to newest")) }
     }

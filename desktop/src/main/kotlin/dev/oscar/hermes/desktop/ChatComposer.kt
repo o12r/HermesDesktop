@@ -95,7 +95,7 @@ private fun SlashSuggestions(hub: ChatController, input: String, set: (String) -
  * asks whether to attach it as paste.txt.
  */
 @Composable
-fun ChatComposer(hub: ChatController, c: Chat) {
+fun ChatComposer(hub: ChatController, c: Chat, onOpenModelSettings: () -> Unit = {}) {
     if (c.readOnly) return
     val busy = c.streaming
     // A long paste asks first: (text before the paste, text after it). Decided via the dialog below, never re-asked.
@@ -120,7 +120,8 @@ fun ChatComposer(hub: ChatController, c: Chat) {
         c.draft = ""
         val atts = if (busy) emptyList() else c.attachments.toList()
         if (!busy) c.attachments.clear()
-        hub.msg.sendMessage(text, atts, c)
+        if (text.startsWith("/") && atts.isEmpty() && c === hub.cur) hub.msg.send(text)
+        else hub.msg.sendMessage(text, atts, c)
     }
     val onDraftChange: (String) -> Unit = { new ->
         if (hub.hotfix.attachments && !busy && new.length - c.draft.length > PASTE_FILE_CHARS) pendingPaste = c.draft to new
@@ -128,7 +129,7 @@ fun ChatComposer(hub: ChatController, c: Chat) {
     }
 
     SlashSuggestions(hub, c.draft) { c.draft = it }
-    RuntimeChips(hub, c)
+    RuntimeChips(hub, c, onOpenModelSettings, onOpenContextSettings = { hub.openSettingsSection("chat") })
     if (c.queue.isNotEmpty()) Column(Modifier.padding(horizontal = 8.dp)) {
         c.queue.toList().forEachIndexed { i, q -> InputChip(selected = false, onClick = { if (i < c.queue.size) c.queue.removeAt(i) },
             label = { Text(hub.tr("queued", "Queued: %1\$s", q), maxLines = 1, overflow = TextOverflow.Ellipsis) },

@@ -14,25 +14,36 @@ import dev.oscar.hermes.HostStatus
 object DesktopTray {
     private var icon: TrayIcon? = null
     private var dark = true
+    private var tip = ""
     private var state = HostStatus.OFFLINE   // ONLINE = all hosts connected, CONNECTING = partly, OFFLINE = all offline / none paired
 
     /** Redraws the tray icon for the app theme and the aggregate host status. Cheap no-op when nothing changed. */
-    fun update(dark: Boolean, state: HostStatus) {
+    fun update(dark: Boolean, state: HostStatus, tooltip: String? = null) {
+        if (tooltip != null && tooltip != tip) { tip = tooltip; icon?.toolTip = tooltip }
         if (dark == this.dark && state == this.state && icon != null) return
         this.dark = dark; this.state = state
         icon?.image = makeIcon()
     }
 
+    @Synchronized
     fun install(
         tooltip: String,
         openLabel: String,
         quitLabel: String,
         onOpen: () -> Unit,
         onQuit: () -> Unit,
+        updateLabel: String? = null,
+        settingsLabel: String? = null,
+        onCheckUpdates: (() -> Unit)? = null,
+        onSettings: (() -> Unit)? = null,
     ) {
         if (!SystemTray.isSupported()) return
+        if (icon != null) return   // exactly one tray icon per process, however many windows/recompositions
+        tip = tooltip
         val menu = PopupMenu()
         menu.add(MenuItem(openLabel).apply { addActionListener { onOpen() } })
+        if (updateLabel != null && onCheckUpdates != null) menu.add(MenuItem(updateLabel).apply { addActionListener { onCheckUpdates() } })
+        if (settingsLabel != null && onSettings != null) menu.add(MenuItem(settingsLabel).apply { addActionListener { onSettings() } })
         menu.add(MenuItem(quitLabel).apply { addActionListener { onQuit() } })
         val ti = TrayIcon(makeIcon(), tooltip, menu)
         ti.isImageAutoSize = true

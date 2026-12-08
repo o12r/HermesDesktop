@@ -201,11 +201,12 @@ fun PaneHost(hub: ChatController, platform: DesktopPlatform, store: DesktopStore
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (pane.page) {
-                DesktopPage.Sessions -> SessionsPane(hub) { st.openChatTarget(hub) }
+                DesktopPage.Sessions -> SessionsPane(hub, onOpenHosts = { hub.openSettingsSection("conn") }) { st.openChatTarget(hub) }
                 DesktopPage.Chat -> {
                     val c = pane.chat ?: hub.cur
                     LaunchedEffect(pane, pane.chat == null) { if (pane.chat == null) pane.chat = hub.cur }
-                    ChatPane(hub, c, if (pane.back) ({ pane.page = DesktopPage.Sessions; pane.back = false }) else null)
+                    ChatPane(hub, c, if (pane.back) ({ pane.page = DesktopPage.Sessions; pane.back = false }) else null,
+                        onOpenModelSettings = { hub.settingsTarget = "model"; pane.page = DesktopPage.Settings; pane.back = false })
                 }
                 DesktopPage.Pc -> PcScreen(hub, platform, ui)
                 DesktopPage.Admin -> AdminScreen(hub, platform, ui)

@@ -34,7 +34,7 @@ class DesktopPlatform(
 
     /** Strings are the generated strings_<lang>.properties from the Android XML plus desktop-only keys. */
     private fun strings(): Properties {
-        val lang = if (store.lang.startsWith("zh")) "zh" else "en"
+        val lang = if (resolveAppLang(store.lang).startsWith("zh")) "zh" else "en"
         if (lang != bundleLang) {
             val name = if (lang == "zh") "strings_zh_CN.properties" else "strings_en.properties"
             val p = Properties()

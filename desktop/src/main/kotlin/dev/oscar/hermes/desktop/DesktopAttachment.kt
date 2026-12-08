@@ -16,7 +16,16 @@ import javax.imageio.ImageIO
 class DesktopAttachment(private val file: File) : AttachmentSource {
     override val name: String = file.name
     override val size: Long = file.length()
-    override val mime: String = Files.probeContentType(file.toPath()) ?: "application/octet-stream"
+    // Windows' probeContentType reads the registry and often returns null (or text/plain) for .jpg/.png: the extension decides for pictures,
+    // otherwise a photo would be uploaded as a plain file and the agent would only see a path in the text.
+    override val mime: String = when (file.extension.lowercase()) {
+        "jpg", "jpeg", "jpe", "jfif" -> "image/jpeg"
+        "png" -> "image/png"
+        "gif" -> "image/gif"
+        "bmp" -> "image/bmp"
+        "webp" -> "image/webp"
+        else -> runCatching { Files.probeContentType(file.toPath()) }.getOrNull() ?: "application/octet-stream"
+    }
 
     /** Decodes with ImageIO and re-encodes as JPEG, longest side <= 1600 px. Null when ImageIO cannot read it. */
     override fun imageJpeg(): ByteArray? {

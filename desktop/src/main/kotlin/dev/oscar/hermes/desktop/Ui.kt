@@ -1,5 +1,7 @@
 package dev.oscar.hermes.desktop
 
+import androidx.compose.ui.graphics.luminance
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -105,11 +107,70 @@ fun themeIsDark(mode: String): Boolean = when (mode) {
     else -> systemPrefersDark()
 }
 
+/** Live UI font (Settings > Appearance); empty = default. Skia falls back per glyph, so CJK keeps working. */
+object AppFont {
+    var name by mutableStateOf("")
+    fun family(): androidx.compose.ui.text.font.FontFamily? {
+        if (name.isEmpty()) return null
+        val tf = org.jetbrains.skia.FontMgr.default.matchFamilyStyle(name, org.jetbrains.skia.FontStyle.NORMAL) ?: return null
+        return androidx.compose.ui.text.font.FontFamily(androidx.compose.ui.text.platform.Typeface(tf))
+    }
+}
+
+/** Accent colour: [custom] ("#RRGGBB", Settings > Appearance) wins, else the Windows accent colour ([system], re-read live). */
+object AppAccent {
+    var custom by mutableStateOf("")
+    var system by mutableStateOf<Color?>(readSystemAccent())
+
+    fun parse(hex: String): Color? {
+        val h = hex.trim().removePrefix("#")
+        if (!Regex("[0-9a-fA-F]{6}").matches(h)) return null
+        return Color(0xFF000000L or h.toLong(16))
+    }
+
+    /** The colour the theme is built from; null = stock Material colours. */
+    fun effective(): Color? = parse(custom) ?: system
+
+    fun readSystemAccent(): Color? = try {
+        // DWM AccentColor is 0xAABBGGRR (what Settings > Personalization > Colors writes).
+        val v = Advapi32Util.registryGetIntValue(WinReg.HKEY_CURRENT_USER, "Software\\Microsoft\\Windows\\DWM", "AccentColor").toLong() and 0xFFFFFFFFL
+        Color(red = (v and 0xFF).toInt(), green = ((v shr 8) and 0xFF).toInt(), blue = ((v shr 16) and 0xFF).toInt())
+    } catch (e: Exception) {
+        try {
+            // Fallback ColorizationColor, 0xAARRGGBB.
+            val v = Advapi32Util.registryGetIntValue(WinReg.HKEY_CURRENT_USER, "Software\\Microsoft\\Windows\\DWM", "ColorizationColor").toLong() and 0xFFFFFFFFL
+            Color(0xFF000000L or (v and 0xFFFFFFL))
+        } catch (e2: Exception) { null }
+    }
+}
+
+private fun contrastOn(c: Color): Color = if (c.luminance() > 0.5f) Color.Black else Color.White
+
+/** Material scheme whose primary family comes from [accent], lightened (dark) or darkened (light) until it reads on the surface. */
+private fun withAccent(base: ColorScheme, accent: Color, dark: Boolean): ColorScheme {
+    var p = accent
+    if (dark) { var i = 0; while (p.luminance() < 0.3f && i++ < 10) p = androidx.compose.ui.graphics.lerp(p, Color.White, 0.1f) }
+    else { var i = 0; while (p.luminance() > 0.3f && i++ < 10) p = androidx.compose.ui.graphics.lerp(p, Color.Black, 0.1f) }
+    val container = if (dark) androidx.compose.ui.graphics.lerp(accent, Color.Black, 0.55f) else androidx.compose.ui.graphics.lerp(accent, Color.White, 0.8f)
+    val sec = androidx.compose.ui.graphics.lerp(p, Color.Gray, 0.55f)
+    val secContainer = if (dark) androidx.compose.ui.graphics.lerp(sec, Color.Black, 0.6f) else androidx.compose.ui.graphics.lerp(sec, Color.White, 0.8f)
+    return base.copy(
+        primary = p, onPrimary = contrastOn(p),
+        primaryContainer = container, onPrimaryContainer = contrastOn(container),
+        secondary = sec, onSecondary = contrastOn(sec),
+        secondaryContainer = secContainer, onSecondaryContainer = contrastOn(secContainer),
+        tertiary = p, onTertiary = contrastOn(p),
+        inversePrimary = container, surfaceTint = p,
+    )
+}
+
 /** theme: "system" | "light" | "dark" | "amoled" (AMOLED = dark with pure black surfaces). */
 @Composable
 fun HermesTheme(mode: String, fontScale: Float = 1f, content: @Composable () -> Unit) {
     val dark = themeIsDark(mode)
-    val scheme: ColorScheme = when {
+    LaunchedEffect(Unit) { while (true) { delay(3000); val c = AppAccent.readSystemAccent(); if (c != AppAccent.system) AppAccent.system = c } }
+    val accent = if (AppAccent.custom.isNotEmpty()) AppAccent.parse(AppAccent.custom) else AppAccent.system
+    val palette: ColorScheme = when {
         mode == "amoled" -> darkColorScheme(
             background = Color.Black,
             surface = Color.Black,
@@ -118,11 +179,21 @@ fun HermesTheme(mode: String, fontScale: Float = 1f, content: @Composable () -> 
         dark -> darkColorScheme()
         else -> lightColorScheme()
     }
+    val scheme = if (accent == null) palette else withAccent(palette, accent, dark)
     // Settings > Text size: scales every sp, applied live.
     val base = LocalDensity.current
     androidx.compose.runtime.CompositionLocalProvider(
         LocalDensity provides androidx.compose.ui.unit.Density(base.density, base.fontScale * fontScale)) {
-        MaterialTheme(colorScheme = scheme, content = content)
+        val ff = remember(AppFont.name) { AppFont.family() }
+        val ty = if (ff == null) androidx.compose.material3.Typography() else androidx.compose.material3.Typography().let { t ->
+            fun androidx.compose.ui.text.TextStyle.f() = copy(fontFamily = ff)
+            t.copy(displayLarge = t.displayLarge.f(), displayMedium = t.displayMedium.f(), displaySmall = t.displaySmall.f(),
+                headlineLarge = t.headlineLarge.f(), headlineMedium = t.headlineMedium.f(), headlineSmall = t.headlineSmall.f(),
+                titleLarge = t.titleLarge.f(), titleMedium = t.titleMedium.f(), titleSmall = t.titleSmall.f(),
+                bodyLarge = t.bodyLarge.f(), bodyMedium = t.bodyMedium.f(), bodySmall = t.bodySmall.f(),
+                labelLarge = t.labelLarge.f(), labelMedium = t.labelMedium.f(), labelSmall = t.labelSmall.f())
+        }
+        MaterialTheme(colorScheme = scheme, typography = ty, content = content)
     }
 }
 
@@ -174,7 +245,7 @@ fun AppRoot(hub: ChatController, platform: DesktopPlatform, store: DesktopStore,
                 ) {
                     Sidebar(hub, ui)
                     Column(Modifier.weight(1f).fillMaxHeight()) {
-                        HotfixBanner(hub, store.lang.startsWith("zh"))
+                        HotfixBanner(hub, resolveAppLang(store.lang).startsWith("zh"))
                         if (st.globalTabs) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             ChatTabs(hub, ui, st.focus.coerceIn(0, st.count - 1), Modifier.weight(1f), global = true)
                             if (st.count < st.limit) IconButton(onClick = { st.toggle() }, modifier = Modifier.size(32.dp)) {

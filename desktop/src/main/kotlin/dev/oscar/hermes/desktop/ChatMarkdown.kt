@@ -21,7 +21,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -51,12 +55,12 @@ import java.net.URI
  * blocks as monospace with a copy button. Segmentation is the shared [Formats.split]; prose is a small custom renderer.
  */
 @Composable
-fun ChatMarkdown(md: String, copyLabel: String) {
+fun ChatMarkdown(md: String, copyLabel: String, copyLabelDone: String = "Copied") {
     val segs = remember(md) { Formats.split(md) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         for (sg in segs) when (sg) {
             is Seg.Md -> if (sg.text.isNotBlank()) SelectionContainer { ProseMarkdown(sg.text) }
-            is Seg.Code -> ChatCodeBlock(sg.lang, sg.text, copyLabel)
+            is Seg.Code -> ChatCodeBlock(sg.lang, sg.text, copyLabel, copyLabelDone)
         }
     }
 }
@@ -66,7 +70,7 @@ fun ChatMarkdown(md: String, copyLabel: String) {
 private sealed interface Blk {
     data class Para(val text: String) : Blk
     data class Head(val level: Int, val text: String) : Blk
-    data class Item(val indent: Int, val marker: String, val text: String) : Blk
+    data class Item(val indent: Int, val marker: String, val text: String, val task: Boolean? = null) : Blk
     data class Table(val header: List<String>, val rows: List<List<String>>) : Blk
     data class Quote(val inner: List<Blk>) : Blk
     data class Img(val alt: String, val src: String) : Blk
@@ -75,6 +79,7 @@ private sealed interface Blk {
 
 private val HEAD = Regex("""^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$""")
 private val ITEM = Regex("""^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$""")
+private val TASK = Regex("""^\[([ xX])]\s+([\s\S]*)$""")
 private val RULE = Regex("""^\s{0,3}([-*_])(\s*\1){2,}\s*$""")
 private val TSEP = Regex("""^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)*\|?\s*$""")
 private val IMG = Regex("""^\s*!\[([^\]]*)]\(([^)\s]+)(?:\s+"[^"]*")?\)\s*$""")
@@ -94,9 +99,11 @@ private fun parseBlocks(md: String): List<Blk> {
     val lines = md.replace("\r\n", "\n").split('\n')
     val out = ArrayList<Blk>()
     var i = 0
+    val listStack = ArrayList<Int>()   // indent widths of the open list levels
     while (i < lines.size) {
         val l = lines[i]
         val next = lines.getOrNull(i + 1)
+        if (l.isNotBlank() && !ITEM.matches(l) && !l.startsWith(" ")) listStack.clear()
         when {
             l.isBlank() -> i++
             HEAD.matches(l) -> { val m = HEAD.find(l)!!; out += Blk.Head(m.groupValues[1].length, m.groupValues[2]); i++ }
@@ -118,7 +125,13 @@ private fun parseBlocks(md: String): List<Blk> {
                 val sb = StringBuilder(m.groupValues[3]); i++
                 // Continuation lines: indented, not a new block.
                 while (i < lines.size && lines[i].isNotBlank() && lines[i].startsWith(" ") && !ITEM.matches(lines[i])) { sb.append('\n').append(lines[i].trim()); i++ }
-                out += Blk.Item(m.groupValues[1].replace("\t", "    ").length / 2, m.groupValues[2], sb.toString())
+                val w = m.groupValues[1].replace("\t", "    ").length
+                while (listStack.isNotEmpty() && listStack.last() > w) listStack.removeAt(listStack.size - 1)
+                if (listStack.isEmpty() || listStack.last() < w) listStack.add(w)
+                val body = sb.toString()
+                val tm = TASK.find(body)
+                out += if (tm != null) Blk.Item(listStack.size - 1, m.groupValues[2], tm.groupValues[2], tm.groupValues[1] != " ")
+                       else Blk.Item(listStack.size - 1, m.groupValues[2], body)
             }
             else -> {
                 val sb = StringBuilder(l.trimEnd()); i++
@@ -224,8 +237,10 @@ private fun Block(b: Blk) {
         })
         is Blk.Item -> Row(Modifier.padding(start = (b.indent * 16).dp)) {
             val ordered = b.marker.first().isDigit()
-            Text(if (ordered) b.marker else "•", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.width(if (ordered) 28.dp else 18.dp))
-            Text(rich(b.text), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            val bullet = when { b.task == true -> "\u2611"; b.task == false -> "\u2610"; ordered -> b.marker; b.indent % 3 == 0 -> "\u2022"; b.indent % 3 == 1 -> "\u25E6"; else -> "\u25AA" }
+            Text(bullet, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.width(if (ordered && b.task == null) 28.dp else 20.dp))
+            Text(rich(b.text), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f),
+                color = if (b.task == true) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified)
         }
         is Blk.Quote -> Row(Modifier.height(IntrinsicSize.Min)) {
             Box(Modifier.width(3.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outline))
@@ -269,15 +284,17 @@ internal fun isImageName(name: String): Boolean =
 
 /** Code/data block: language label, copy button, selectable monospace text that scrolls sideways. */
 @Composable
-fun ChatCodeBlock(lang: String, code: String, copyLabel: String) {
+fun ChatCodeBlock(lang: String, code: String, copyLabel: String, copyLabelDone: String = "Copied") {
     val clip = LocalClipboardManager.current
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) { if (copied) { kotlinx.coroutines.delay(1500); copied = false } }
     Surface(color = MaterialTheme.colorScheme.surfaceContainerHighest, shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(lang.ifBlank { "text" }.uppercase(), style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
-                TextButton(onClick = { clip.setText(AnnotatedString(code)) }) {
-                    Text(copyLabel, style = MaterialTheme.typography.labelSmall)
+                TextButton(onClick = { clip.setText(AnnotatedString(code)); copied = true }) {
+                    Text(if (copied) "\u2713 " + copyLabelDone else copyLabel, style = MaterialTheme.typography.labelSmall)
                 }
             }
             SelectionContainer {

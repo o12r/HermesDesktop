@@ -1,16 +1,22 @@
 package dev.oscar.hermes.desktop
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
@@ -81,7 +87,7 @@ private class SettingsGroup(val id: String, val titleKey: String, val fallback: 
 /** Desktop Settings pane: group cards list -> sub page with back arrow (mirrors the phone). Sub state is per pane. */
 @Composable
 fun SettingsScreen(hub: ChatController, platform: DesktopPlatform, store: DesktopStore, ui: DesktopUi) {
-    var sub by remember { mutableStateOf("") }
+    var sub by remember { mutableStateOf(if (store.paired) "" else "conn") }   // unpaired first run: straight to Connections
     LaunchedEffect(hub.settingsTarget) {
         hub.settingsTarget?.let { t ->
             hub.settingsTarget = null
@@ -99,7 +105,8 @@ fun SettingsScreen(hub: ChatController, platform: DesktopPlatform, store: Deskto
             c.opt("context_length")?.takeIf { it != JSONObject.NULL }?.toString(),
         ).joinToString(" \u00b7 ")
     } ?: hub.tr("ctx_all_profiles", "One set for every profile.")
-    val modelSummary = hub.proj.modelOptions?.currentModel?.ifBlank { null } ?: hub.tr("server_default", "Server default")
+    val modelSummary = hub.proj.modelSettings?.optJSONObject("main")?.opt("model")?.takeIf { it != JSONObject.NULL }?.toString()?.takeIf { it.isNotBlank() }
+        ?: hub.tr("server_default", "Server default")
     val updater = platform.updater
     val groups = listOf(
         SettingsGroup("conn", "connection", "Connection", Icons.Default.Link, hostNames),
@@ -149,7 +156,7 @@ fun SettingsScreen(hub: ChatController, platform: DesktopPlatform, store: Deskto
                     "push" -> SettingsParityGroup("push", hub, store)
                     "look" -> { AppearanceSection(hub, store, platform, ui); SettingsParityGroup("look", hub, store); HistorySection(store, platform) }
                     "chat" -> SettingsParityGroup("chat", hub, store)
-                    "model" -> { ModelSection(hub, platform); SettingsParityGroup("model", hub, store) }
+                    "model" -> SettingsParityGroup("model", hub, store)
                     "upd" -> UpdatesBody(hub, platform)
                     "about" -> AboutSection(hub, platform)
                 }
@@ -183,7 +190,7 @@ private fun SettingsGroupCard(hub: ChatController, id: String, title: String, ic
     }
     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
         DropdownMenuItem(
-            text = { Text(if (pinned) hub.tr("unpin_top", "Unpin from sidebar") else hub.tr("pin_top", "Pin to sidebar")) },
+            text = { Text(if (pinned) hub.tr("unpin_sidebar", "Unpin from sidebar") else hub.tr("pin_sidebar", "Pin to sidebar")) },
             onClick = { hub.setPinned(id, !pinned); menu = false })
     }
     }
@@ -193,7 +200,23 @@ private fun SettingsGroupCard(hub: ChatController, id: String, title: String, ic
 private fun UpdatesBody(hub: ChatController, platform: DesktopPlatform) {
     val updater = platform.updater
     Text(hub.tr("version", "Version %1\$s (%2\$d)", updater.currentName, updater.currentCode), style = MaterialTheme.typography.titleSmall)
-    UpdateCheckButton(hub, platform)
+    val progress = hub.updateProgress
+    hub.update?.let { u ->
+        Text(hub.tr("update_available", "Update available: %1\$s (%2\$d)", u.versionName, u.versionCode), color = MaterialTheme.colorScheme.primary)
+        Button(onClick = { hub.installUpdate() }, enabled = progress == null) { Text(hub.tr("install", "Install")) }
+    }
+    progress?.let { p ->
+        LinearProgressIndicator(progress = { p / 100f }, modifier = Modifier.fillMaxWidth())
+        Text(hub.tr("downloading", "Downloading\u2026 %1\$d%%", p))
+        OutlinedButton(onClick = { hub.cancelUpdate() }) { Text(hub.tr("cancel_update", "Cancel update")) }
+    }
+    if (hub.updateFileBytes > 0 && progress == null) {
+        OutlinedButton(onClick = { hub.deleteUpdateFile() }) {
+            Text(hub.tr("delete_update_file", "Delete update file (%1\$s MB)", "%.1f".format(Locale.ROOT, hub.updateFileBytes / 1048576.0)))
+        }
+    }
+    OutlinedButton(enabled = progress == null, onClick = { hub.checkUpdates(manual = true) }) { Text(hub.tr("check_updates", "Check for updates")) }
+    hub.updateStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
 }
 
 @Composable
@@ -202,59 +225,15 @@ private fun SectionTitle(text: String) {
 }
 
 
-// ---------- Model and thinking (host-wide, from the hub's model list) ----------
-
-@Composable
-private fun ModelSection(hub: ChatController, platform: DesktopPlatform) {
-    val proj = hub.proj
-    val opts = proj.modelOptions
-    var open by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { if (proj.modelOptions == null) proj.loadMeta() }
-
-    SectionTitle(platform.string("model_main"))
-    Text(platform.string("models_this_host", hub.conn.registry.host(hub.activeHostId())?.name.orEmpty()),
-        style = MaterialTheme.typography.bodySmall)
-    Box(Modifier.fillMaxWidth()) {
-        OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
-            Text(opts?.currentModel?.ifBlank { null } ?: platform.string("server_default"))
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(
-                text = { Text(platform.string("server_default")) },
-                onClick = { open = false; proj.chooseModel("") },
-            )
-            if (opts == null) DropdownMenuItem(text = { Text(platform.string("loading_models")) }, onClick = {}, enabled = false)
-            opts?.choices?.groupBy { it.providerName }?.forEach { (provider, ms) ->
-                DropdownMenuItem(text = { Text(provider, style = MaterialTheme.typography.labelLarge) }, onClick = {}, enabled = false)
-                ms.forEach { m ->
-                    DropdownMenuItem(
-                        text = { Text(m.model) },
-                        onClick = { open = false; proj.chooseModel(m.key) },
-                    )
-                }
-            }
-        }
-    }
-
-    SectionTitle(platform.string("effort_short"))
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Store.EFFORTS.forEach { e ->
-            FilterChip(
-                selected = false,   // current effort is not exposed by the shared controller yet
-                onClick = { proj.chooseEffort(e) },
-                label = { Text(e.ifBlank { platform.string("default_") }) },
-            )
-        }
-    }
-}
-
 // ---------- History turns ----------
 
 @Composable
 private fun HistorySection(store: Store, platform: DesktopPlatform) {
     var turns by remember { mutableStateOf(store.historyTurns().toFloat()) }
-    SectionTitle(platform.string("hist_turns_title"))
-    Text(platform.string("hist_turns_info"), style = MaterialTheme.typography.bodySmall)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(platform.string("hist_turns_title"), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+        SettingsInfoIcon(platform.string("hist_turns_title"), platform.string("hist_turns_info"))
+    }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Slider(
             value = turns,
@@ -271,11 +250,68 @@ private fun HistorySection(store: Store, platform: DesktopPlatform) {
 
 // ---------- Appearance: theme and language ----------
 
+private val ACCENT_PRESETS = listOf("#0078D4", "#7A5CFA", "#E3008C", "#E74856", "#F7630C", "#FFB900", "#10893E", "#00B7C3")
+
+/** "System" (Windows accent) chip, preset swatches and a hex field; applied live and saved. */
+@Composable
+private fun AccentPicker(store: DesktopStore, platform: DesktopPlatform) {
+    fun apply(v: String) { AppAccent.custom = v; store.accent = v }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        FilterChip(
+            selected = AppAccent.custom.isEmpty(),
+            onClick = { apply("") },
+            label = { Text(platform.string("accent_system")) },
+        )
+        ACCENT_PRESETS.forEach { hex ->
+            val c = AppAccent.parse(hex)!!
+            val sel = AppAccent.custom.equals(hex, ignoreCase = true)
+            Box(
+                Modifier.size(28.dp)
+                    .background(c, androidx.compose.foundation.shape.CircleShape)
+                    .border(if (sel) 3.dp else 1.dp, if (sel) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline, androidx.compose.foundation.shape.CircleShape)
+                    .clickable { apply(hex) },
+            )
+        }
+    }
+    var hex by remember { mutableStateOf(AppAccent.custom) }
+    LaunchedEffect(AppAccent.custom) { if (AppAccent.custom.isNotEmpty() && !hex.equals(AppAccent.custom, ignoreCase = true)) hex = AppAccent.custom }
+    OutlinedTextField(
+        value = hex,
+        onValueChange = { v ->
+            hex = v
+            AppAccent.parse(v)?.let { apply("#" + v.trim().removePrefix("#").uppercase()) }
+        },
+        singleLine = true,
+        isError = hex.isNotBlank() && AppAccent.parse(hex) == null,
+        label = { Text(platform.string("accent_custom_hex")) },
+        placeholder = { Text("#RRGGBB") },
+        modifier = Modifier.width(220.dp),
+    )
+}
+
 @Composable
 private fun AppearanceSection(hub: ChatController, store: DesktopStore, platform: DesktopPlatform, ui: DesktopUi) {
     SectionTitle(platform.string("appearance_summary"))
     Text(platform.string("desk_theme_system"), style = MaterialTheme.typography.labelLarge)
     ThemePicker(store, platform, ui)
+    Text(platform.string("accent_color"), style = MaterialTheme.typography.labelLarge)
+    AccentPicker(store, platform)
+    Text(platform.string("font_family"), style = MaterialTheme.typography.labelLarge)
+    run {
+        val fonts = remember { listOf("") + java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().availableFontFamilyNames.toList() }
+        var open by remember { mutableStateOf(false) }
+        Box {
+            OutlinedButton(onClick = { open = true }) { Text(if (AppFont.name.isEmpty()) platform.string("font_default") else AppFont.name) }
+            DropdownMenu(open, { open = false }, Modifier.heightIn(max = 360.dp)) {
+                fonts.forEach { f ->
+                    DropdownMenuItem(
+                        text = { Text(if (f.isEmpty()) platform.string("font_default") else f) },
+                        onClick = { AppFont.name = f; store.appFont = f; open = false },
+                    )
+                }
+            }
+        }
+    }
     Text(platform.string("desk_pane_count"), style = MaterialTheme.typography.labelLarge)
     var paneCount by remember { mutableStateOf(store.paneCount) }
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -314,23 +350,33 @@ private fun AppearanceSection(hub: ChatController, store: DesktopStore, platform
         }
     }
     Text(platform.string("language"), style = MaterialTheme.typography.labelLarge)
-    val current = if (store.lang.startsWith("zh")) "zh-CN" else "en"
+    // "system" is persisted as such and resolved at use time (resolveAppLang).
+    val saved = store.lang.let { if (it == "system") it else if (it.startsWith("zh")) "zh-CN" else "en" }
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         listOf("system" to "lang_system", "en" to "lang_en", "zh-CN" to "lang_zh").forEach { (id, label) ->
             FilterChip(
-                selected = if (id == "system") false else current == id,
-                onClick = {
-                    // "system" resolves to the OS language now; it is not remembered as a separate choice.
-                    store.lang = when (id) {
-                        "system" -> if (Locale.getDefault().language == "zh") "zh-CN" else "en"
-                        else -> id
-                    }
-                    ui.langRevision++
-                },
+                selected = saved == id,
+                onClick = { if (store.lang != id) { store.lang = id; ui.langRevision++ } },
                 label = { Text(platform.string(label)) },
             )
         }
     }
+}
+
+/** Resolves the stored language setting ("system" | "en" | "zh-CN") to "en" or "zh-CN". */
+internal fun resolveAppLang(stored: String): String = when {
+    stored == "system" || stored.isBlank() -> if (Locale.getDefault().language == "zh") "zh-CN" else "en"
+    stored.startsWith("zh") -> "zh-CN"
+    else -> "en"
+}
+
+/** (i) button that opens a short explanation dialog (phone InfoIcon). */
+@Composable
+internal fun SettingsInfoIcon(title: String, text: String) {
+    var open by remember { mutableStateOf(false) }
+    IconButton(onClick = { open = true }, modifier = Modifier.size(32.dp)) { Icon(Icons.Default.Info, title, Modifier.size(18.dp)) }
+    if (open) AlertDialog(onDismissRequest = { open = false }, title = { Text(title) }, text = { Text(text) },
+        confirmButton = { TextButton(onClick = { open = false }) { Text("OK") } })
 }
 
 // ---------- About and updates ----------
@@ -338,7 +384,26 @@ private fun AppearanceSection(hub: ChatController, store: DesktopStore, platform
 @Composable
 private fun AboutSection(hub: ChatController, platform: DesktopPlatform) {
     val updater = platform.updater
+    val url = "https://github.com/o12r/HermesDesktop"
     SectionTitle(platform.string("desk_about_version", updater.currentName, updater.currentCode))
     Text(platform.string("about_text"), style = MaterialTheme.typography.bodySmall)
+    Text(url, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.clickable { runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(url)) } })
     UpdateCheckButton(hub, platform)
+    SectionTitle(hub.tr("desk_shortcuts_title", "Keyboard shortcuts"))
+    listOf(
+        "Enter" to hub.tr("desk_sc_send", "Send message (Shift+Enter: new line)"),
+        "Ctrl+Enter" to hub.tr("desk_sc_queue", "Queue the message while a reply is running"),
+        "Ctrl+V" to hub.tr("desk_sc_paste", "Paste text, an image or copied files"),
+        "Ctrl+N" to hub.tr("desk_sc_new", "New chat"),
+        "Ctrl+\\" to hub.tr("desk_sc_split", "Split / change panes"),
+        "Ctrl+1\u20269" to hub.tr("desk_sc_tabs", "Switch to tab 1\u20269"),
+        "Ctrl+," to hub.tr("desk_sc_settings", "Open settings"),
+        "Esc" to hub.tr("desk_sc_esc", "Close dialog / go back"),
+    ).forEach { (k, d) ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(k, Modifier.width(110.dp), style = MaterialTheme.typography.labelLarge)
+            Text(d, style = MaterialTheme.typography.bodySmall)
+        }
+    }
 }

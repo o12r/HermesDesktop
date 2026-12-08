@@ -38,6 +38,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -65,6 +68,7 @@ private sealed class HostDlg {
     data class Merge(val hostId: String) : HostDlg()
     data class Split(val hostId: String, val url: String) : HostDlg()
     data class Delete(val hostId: String) : HostDlg()
+    data class EditKey(val hostId: String) : HostDlg()
     object NewHost : HostDlg()
     data class Adopt(val candidate: ConnectionController.Candidate) : HostDlg()
 }
@@ -94,7 +98,7 @@ fun HostsSection(hub: ChatController, platform: DesktopPlatform, ui: DesktopUi) 
 
     Text(platform.string("host_title"), style = MaterialTheme.typography.titleMedium, color = cs.primary)
     Text(platform.string("host_hint"), style = MaterialTheme.typography.bodySmall, color = cs.outline)
-    conn.notice?.let { Text(platform.string(it), color = cs.primary) }
+    conn.notice?.let { Text(hub.tr(it, if (it == "host_pair_auto_merged") "Merged into the existing host." else it), color = cs.primary) }
     if (hosts.isEmpty()) Text(platform.string("srv_none"), style = MaterialTheme.typography.bodyMedium)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         hosts.forEach { h -> key(h.id) { HostCard(hub, platform, ui, h) { dlg = it } } }
@@ -159,6 +163,7 @@ private fun HostCard(hub: ChatController, platform: DesktopPlatform, ui: Desktop
                         Icon(Icons.Default.MoreVert, null, Modifier.size(18.dp))
                     }
                     DropdownMenu(menu, { menu = false }) {
+                        DropdownMenuItem(text = { Text(hub.tr("host_edit_key", "Edit key")) }, onClick = { menu = false; onDlg(HostDlg.EditKey(hid)) })
                         DropdownMenuItem(text = { Text(platform.string("host_merge")) }, onClick = { menu = false; onDlg(HostDlg.Merge(hid)) })
                         DropdownMenuItem(text = { Text(platform.string("host_delete"), color = cs.error) }, onClick = { menu = false; onDlg(HostDlg.Delete(hid)) })
                     }
@@ -310,14 +315,21 @@ private fun HostDialogs(hub: ChatController, platform: DesktopPlatform, ui: Desk
                     Text(platform.string("host_delete"), color = MaterialTheme.colorScheme.error) } },
                 dismissButton = cancel)
         }
-        HostDlg.NewHost -> {
-            // The single paste-link dialog (shared with the pairing flow in Ui.kt). A pending pair is then asked by PairChoiceDialog.
-            AddHostDialog(platform = platform, onDismiss = onClose, onSubmit = { text ->
-                val err = conn.pairFromLink(text)
-                ui.hostRevision++
-                err
-            })
+        is HostDlg.EditKey -> {
+            val h = reg.host(d.hostId) ?: return
+            var key by remember(d.hostId) { mutableStateOf("") }
+            AlertDialog(onDismissRequest = onClose, title = { Text(hub.tr("host_edit_key", "Edit key") + " \u00b7 " + reg.displayName(h)) },
+                text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(if (h.apiKey.isNotBlank()) "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022  " + hub.tr("host_key_saved", "key saved") else hub.tr("host_key_none", "No key"),
+                        style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(key, { key = it }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                        label = { Text(hub.tr("host_edit_key", "Edit key")) })
+                } },
+                confirmButton = { TextButton(enabled = key.isNotBlank(), onClick = {
+                    reg.setHostKey(d.hostId, key.trim()); applyHostChange(hub, ui, d.hostId); onClose() }) { Text(platform.string("srv_save")) } },
+                dismissButton = cancel)
         }
+        HostDlg.NewHost -> PairLinkDialog(hub, platform, ui, onClose)
         is HostDlg.Adopt -> {
             val c = d.candidate
             var target by remember(c.url) { mutableStateOf<String?>(null) }
@@ -356,4 +368,33 @@ private fun typedUrl(s: String): String {
     var u = s.trim().trimEnd('/')
     if (u.isNotEmpty() && !u.contains("://")) u = "http://$u"
     return u
+}
+
+/** Paste-link pairing dialog: hint, busy state and the detailed pair_err_* message (port of the phone's NewHostDialog). */
+@Composable
+private fun PairLinkDialog(hub: ChatController, platform: DesktopPlatform, ui: DesktopUi, onClose: () -> Unit) {
+    val conn = hub.conn
+    var link by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var err by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    AlertDialog(onDismissRequest = { if (!busy) onClose() }, title = { Text(hub.tr("host_new", "Pair a PC")) },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(hub.tr("pair_paste_hint", "Paste the pairing link shown by the PC (tray icon \u2192 Show pairing QR code)."), style = MaterialTheme.typography.bodySmall)
+            OutlinedTextField(link, { link = it; err = null }, enabled = !busy, modifier = Modifier.fillMaxWidth(), maxLines = 4,
+                label = { Text(hub.tr("pair_link_label", "Pairing link")) }, placeholder = { Text("hermes://pair?v=2&code=...") },
+                isError = err != null, supportingText = err?.let { m -> { Text(m) } })
+        } },
+        confirmButton = { TextButton(enabled = link.isNotBlank() && !busy, onClick = {
+            busy = true
+            scope.launch {
+                conn.notice = null
+                // null = success, else a key: pair_err_link / pair_err_code / pair_err_rate / pair_err_unreachable / pair_err_other.
+                val e = conn.pairFromLink(link.trim())
+                busy = false
+                ui.hostRevision++
+                if (e != null) { err = hub.tr(e, e); return@launch }
+                onClose()   // host_pair_auto_merged shows as the notice line of the hosts list; a pending pair is asked next
+            } }) { Text(hub.tr(if (busy) "pair_busy" else "pair_button", if (busy) "Pairing\u2026" else "Pair")) } },
+        dismissButton = { TextButton(enabled = !busy, onClick = onClose) { Text(platform.string("cancel")) } })
 }

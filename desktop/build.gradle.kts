@@ -96,7 +96,16 @@ val appVersion: Map<String, String> = project(":shared").projectDir.parentFile.r
     .readLines().filter { "=" in it }.associate { it.substringBefore('=').trim() to it.substringAfter('=').trim() }
 val versionName: String = appVersion.getValue("VERSION_NAME")
 val versionCode: String = appVersion.getValue("VERSION_CODE")
-val msiVersion: String = "1." + versionName.split('.').drop(1).joinToString(".")
+// MSI refuses to overwrite an equal version, so every packageMsi run bumps desktop/msi-iter.txt (0..99):
+// MSI version = 1.<minor>.<patch*100 + iter>, e.g. 0.3.40 -> 1.3.4001, 4002, ... (a new patch always sorts higher).
+val msiIterFile = projectDir.resolve("msi-iter.txt")
+var msiIter: Int = msiIterFile.takeIf { it.exists() }?.readText()?.trim()?.toIntOrNull() ?: 0
+if (gradle.startParameter.taskNames.any { it.endsWith("packageMsi") || it.endsWith("packageReleaseMsi") }) {
+    msiIter = (msiIter + 1).coerceAtMost(99)
+    msiIterFile.writeText(msiIter.toString())
+}
+val msiParts = versionName.split('.')
+val msiVersion: String = "1." + msiParts[1] + "." + (msiParts[2].toInt() * 100 + msiIter)
 val versionOut = layout.buildDirectory.dir("generated/version")
 val generateVersion by tasks.registering {
     inputs.property("name", versionName)
@@ -132,6 +141,20 @@ compose.desktop {
                 shortcut = true
                 upgradeUuid = "8a3e5f21-c7d4-4b96-a1e0-5d2f9c6b7e48"
             }
+        }
+    }
+}
+
+// Every MSI stops the running Hermes.exe of the install dir before replacing files (see scripts/msi-stop-running.ps1).
+tasks.matching { it.name == "packageMsi" || it.name == "packageReleaseMsi" }.configureEach {
+    doLast {
+        val dir = layout.buildDirectory.dir("compose/binaries/main/msi").get().asFile
+        dir.listFiles { f -> f.extension == "msi" }?.forEach { msi ->
+            val p = ProcessBuilder("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                projectDir.resolve("scripts/msi-stop-running.ps1").absolutePath, "-Msi", msi.absolutePath)
+                .redirectErrorStream(true).start()
+            val out = p.inputStream.bufferedReader().readText()
+            check(p.waitFor() == 0) { "msi-stop-running failed: " + out }
         }
     }
 }

@@ -31,6 +31,9 @@ import dev.oscar.hermes.ChatController
 /** Version code of the update the user dismissed with "Later" (reset by a manual check). */
 private var dismissedCode by mutableStateOf<Int?>(null)
 
+/** Lets a manual check from outside the UI (tray menu) show the dialog again for a version dismissed earlier. */
+fun resetDismissedUpdate() { dismissedCode = null }
+
 /** Hotfix banner (hotfix.json "banner"); nothing when there is no message. [zh] = Chinese UI language. */
 @Composable
 fun HotfixBanner(hub: ChatController, zh: Boolean) {

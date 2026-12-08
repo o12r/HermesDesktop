@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.oscar.hermes.ChatController
 import dev.oscar.hermes.Store
 import kotlinx.coroutines.joinAll
@@ -78,6 +79,7 @@ private fun ChatController.effortOpts(): List<Pair<String, String>> =
 private fun ModelPick(hub: ChatController, value: Pair<String?, String?>, label: String, onPick: (String?, String?) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val opts = hub.proj.modelOptions
+    val expanded = remember(open) { mutableStateMapOf<String, Boolean>() }
     Column {
         Text(label, style = MaterialTheme.typography.bodySmall)
         Box {
@@ -87,9 +89,20 @@ private fun ModelPick(hub: ChatController, value: Pair<String?, String?>, label:
             DropdownMenu(open, { open = false }) {
                 DropdownMenuItem(text = { Text(hub.tr("server_default", "Server default")) }, onClick = { open = false; onPick(null, null) })
                 if (opts == null) DropdownMenuItem(text = { Text(hub.tr("loading_models", "Loading models...")) }, onClick = {}, enabled = false)
+                // Collapsed per provider (like the phone); the provider holding the current pick is highlighted.
                 opts?.choices?.groupBy { it.providerName }?.forEach { (prov, ms) ->
-                    DropdownMenuItem(text = { Text(prov, style = MaterialTheme.typography.labelLarge) }, onClick = {}, enabled = false)
-                    ms.forEach { m -> DropdownMenuItem(text = { Text(m.model) }, onClick = { open = false; onPick(m.provider, m.model) }) }
+                    val isCur = value.second != null && ms.any { it.provider == value.first && it.model == value.second }
+                    val isOpen = expanded[prov] == true
+                    DropdownMenuItem(
+                        text = { Text((if (isOpen) "▾ " else "▸ ") + prov + "  (" + ms.size + ")", style = MaterialTheme.typography.labelLarge,
+                            color = if (isCur) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) },
+                        onClick = { expanded[prov] = !isOpen })
+                    if (isOpen) ms.forEach { m ->
+                        val sel = isCur && m.provider == value.first && m.model == value.second
+                        DropdownMenuItem(text = { Text(m.model, color = if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) },
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 40.dp, end = 12.dp),
+                            onClick = { open = false; onPick(m.provider, m.model) })
+                    }
                 }
             }
         }
@@ -111,16 +124,6 @@ private fun Err(text: String?) {
 }
 
 // ---------------------------------------------------------------- entry point
-
-/** Everything below the existing Hosts/Model sections: called from SettingsScreen. */
-@Composable
-internal fun SettingsParitySections(hub: ChatController, platform: DesktopPlatform, store: DesktopStore, ui: DesktopUi) {
-    ConnectionSection(hub, store)
-    EffortDefaultSection(hub, store)
-    PerHostSettings(hub)
-    PushSection(hub, store)
-    DisplaySection(hub, store)
-}
 
 /** Body pieces for the grouped Settings menu: [group] is a phone group id ("conn", "push", "look", "chat", "model"). */
 @Composable
@@ -186,6 +189,7 @@ private fun DisplaySection(hub: ChatController, store: DesktopStore) {
     }
     Text(hub.tr("font_size", "Text size: %1\$d%%", pct.toInt()), style = MaterialTheme.typography.labelLarge)
     Slider(pct, { pct = it }, valueRange = 50f..150f, onValueChangeFinished = { hub.chooseFontScale(pct.toInt() / 100f) }, modifier = Modifier.fillMaxWidth())
+    Text(hub.tr("font_preview", "Preview: The quick brown fox"), fontSize = (14f * pct / 100f).sp)
 }
 
 // ---------------------------------------------------------------- per-host settings (host selector)
@@ -266,10 +270,10 @@ private fun ModelBlock(hub: ChatController, host: String) {
         cur?.optJSONObject("auxiliary")?.let { aux -> aux.keys().forEach { t -> put("aux:$t", aux.optJSONObject(t).sv("reasoning_effort")) } }
     } }
     var saving by remember { mutableStateOf(false) }
-    var confirmAll by remember { mutableStateOf(false) }
+    var confirmAllHosts by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val busy = saving || p.modelBusy
-    Text(hub.tr("model_main", "Models") + " \u00B7 " + hub.admHostName(host), style = MaterialTheme.typography.titleSmall)
+    Text(hub.tr("models_this_host", "Default models for host %1\$s", hub.admHostName(host)), style = MaterialTheme.typography.bodySmall)
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     Err(p.modelError)
     if (cur == null) return
@@ -311,20 +315,21 @@ private fun ModelBlock(hub: ChatController, host: String) {
                 // Every host in parallel (each host's own default profile; all=true also writes its other profiles).
                 hosts.map { h -> launch {
                     p.loadModelSettings(JSONObject(body().toString()), hub.defaultProfileOf(h), all, h).join()
+                    p.loadMeta(h, hub.defaultProfileOf(h)).join()
                     if (compChanged) p.loadCtxSettings(JSONObject(compBody.toString()), h).join()
                 } }.joinAll()
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e
+            } catch (e: Exception) { p.modelError = e.message ?: e.javaClass.simpleName
             } finally { saving = false }
         }
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(enabled = !busy, onClick = { save(listOf(host), false) }) { Text(hub.tr("save", "Save")) }
-        OutlinedButton(enabled = !busy, onClick = { confirmAll = true }) { Text(hub.tr("models_apply_all", "Apply to all profiles")) }
-    }
-    Text(hub.tr("desk_apply_all_hosts_hint", "\"Apply to all\" writes this form to every profile of every host."), style = MaterialTheme.typography.bodySmall)
-    if (confirmAll) AlertDialog(onDismissRequest = { confirmAll = false }, title = { Text(hub.tr("models_apply_all", "Apply to all profiles")) },
-        text = { Text(hub.tr("models_apply_all_confirm", "") + "\n" + hub.tr("desk_apply_all_hosts_hint", "")) },
-        confirmButton = { TextButton(onClick = { confirmAll = false; save(hub.conn.registry.hosts().map { it.id }, true) }) { Text(hub.tr("save", "Save")) } },
-        dismissButton = { TextButton(onClick = { confirmAll = false }) { Text(hub.tr("cancel", "Cancel")) } })
+    // Default models are written to every profile of the host: there is no separate "apply to all" action.
+    Button(enabled = !busy, onClick = { save(listOf(host), true) }, modifier = Modifier.fillMaxWidth()) { Text(hub.tr("save", "Save")) }
+    OutlinedButton(enabled = !busy, onClick = { confirmAllHosts = true }, modifier = Modifier.fillMaxWidth()) { Text(hub.tr("desk_apply_all_hosts", "Apply to all hosts")) }
+    if (confirmAllHosts) AlertDialog(onDismissRequest = { confirmAllHosts = false }, title = { Text(hub.tr("desk_apply_all_hosts", "Apply to all hosts")) },
+        text = { Text(hub.tr("models_apply_all_confirm", "Overwrite the model settings of every profile with the ones shown here?")) },
+        confirmButton = { TextButton(onClick = { confirmAllHosts = false; save(hub.conn.registry.hosts().map { it.id }, true) }) { Text(hub.tr("save", "Save")) } },
+        dismissButton = { TextButton(onClick = { confirmAllHosts = false }) { Text(hub.tr("cancel", "Cancel")) } })
 }
 
 @Composable

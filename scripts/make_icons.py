@@ -15,6 +15,9 @@ H = [(35, 31), (45, 31), (45, 49), (63, 49), (63, 31), (73, 31), (73, 77), (63, 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RES = os.path.join(ROOT, "desktop", "src", "main", "resources")
 ICO = os.path.join(ROOT, "desktop", "icons", "hermes.ico")
+# The PC relay tray uses the same tile/shape/padding as the client, with a teal H so the two are distinguishable.
+RELAY_ICO = os.path.join(os.path.dirname(ROOT), "HermesAndroid", "pc", "tray", "hermes-relay.ico")
+RELAY_SIZES = (16, 20, 24, 32, 48, 64, 256)
 
 
 def render(n, bg, fg):
@@ -23,6 +26,21 @@ def render(n, bg, fg):
     img = Image.new("RGB", (k, k), bg)
     ImageDraw.Draw(img).polygon([((x - 18) * s, (y - 18) * s) for x, y in H], fill=fg)
     return img.resize((n, n), Image.LANCZOS).convert("RGBA")
+
+
+def write_ico(path, sizes, variant=("dark", ((0, 0, 0), (255, 255, 255)))):
+    bg, fg = variant[1]
+    pngs = {}
+    for n in sizes:
+        b = io.BytesIO(); render(n, bg, fg).save(b, "PNG"); pngs[n] = b.getvalue()
+    out = struct.pack("<HHH", 0, 1, len(sizes))
+    off = 6 + 16 * len(sizes)
+    for n in sizes:
+        out += struct.pack("<BBBBHHII", n % 256, n % 256, 0, 0, 1, 32, len(pngs[n]), off)
+        off += len(pngs[n])
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(out + b"".join(pngs[n] for n in sizes))
 
 
 def main():
@@ -43,6 +61,8 @@ def main():
         off += len(pngs[n])
     with open(ICO, "wb") as f:
         f.write(out + b"".join(pngs[n] for n in SIZES))
+    # Same tile, same H, same padding as the client; only the glyph colour differs so the two trays can be told apart.
+    write_ico(RELAY_ICO, RELAY_SIZES, ("relay", ((0, 0, 0), (45, 212, 191))))
 
 
 main()

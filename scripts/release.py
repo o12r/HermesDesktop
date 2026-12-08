@@ -25,8 +25,9 @@ def main():
     if subprocess.run(cmd, cwd=ROOT, timeout=1500).returncode:
         sys.exit("build failed")
     msis = list((ROOT / "desktop" / "build" / "compose" / "binaries" / "main" / "msi").glob("*.msi"))
-    if len(msis) != 1:
-        sys.exit(f"expected one MSI, found {msis}")
+    if not msis:
+        sys.exit("no MSI built")
+    msis = [max(msis, key=lambda p: p.stat().st_mtime)]
     asset = ROOT / "desktop" / "build" / f"Hermes-{name}-{code}.msi"
     shutil.copy2(msis[0], asset)
     sha = asset.with_name(asset.name + ".sha256")
