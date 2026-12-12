@@ -443,7 +443,6 @@ fun SessionsPane(hub: ChatController, onOpenHosts: (() -> Unit)? = null, onOpenC
         val (hp, p) = pr
         when (a) {
             ProjAction.NewChatHere -> {
-                hub.proj.enterProfile(hp.prof, hp.hid)
                 hub.proj.newChatIn(p, hp.hid, hp.prof)
                 onOpenChat()
             }
@@ -463,7 +462,6 @@ fun SessionsPane(hub: ChatController, onOpenHosts: (() -> Unit)? = null, onOpenC
             ProfAction.Copy -> copySrc = CopySrc(hp)
             ProfAction.Reorder -> { selMode = false; sel = emptySet(); reorderHid = hp.hid }
             ProfAction.NewChatHere -> {
-                hub.proj.enterProfile(hp.prof, hp.hid)
                 hub.proj.newChatIn(null, hp.hid, hp.prof)
                 onOpenChat()
             }
@@ -1136,6 +1134,7 @@ private fun NewProfileForm(hub: ChatController, hp: HP, clone: Boolean, onDismis
     var name by remember(hp) { mutableStateOf("") }
     var sessions by remember(hp) { mutableStateOf(false) }
     var memory by remember(hp) { mutableStateOf(false) }
+    var projects by remember(hp) { mutableStateOf(false) }
     val ctl = hub.skp
     val valid = Regex("[a-z0-9][a-z0-9_-]{0,63}").matches(name) && name != "default"
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 12.dp, vertical = 8.dp),
@@ -1151,7 +1150,9 @@ private fun NewProfileForm(hub: ChatController, hp: HP, clone: Boolean, onDismis
                 Checkbox(sessions, { sessions = it }, enabled = !ctl.profileBusy)
                 Text(hub.tr("prof_keep_sessions", "Clone sessions"), Modifier.padding(end = 16.dp))
                 Checkbox(memory, { memory = it }, enabled = !ctl.profileBusy)
-                Text(hub.tr("prof_keep_memory", "Clone memory"))
+                Text(hub.tr("prof_keep_memory", "Clone memory"), Modifier.padding(end = 16.dp))
+                Checkbox(projects, { projects = it }, enabled = !ctl.profileBusy)
+                Text(hub.tr("prof_keep_projects", "Clone projects"))
             }
         }
         ctl.profileError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
@@ -1160,7 +1161,11 @@ private fun NewProfileForm(hub: ChatController, hp: HP, clone: Boolean, onDismis
             Spacer(Modifier.weight(1f))
             TextButton(onClick = onDismiss) { Text(hub.tr("cancel", "Cancel")) }
             TextButton(enabled = valid && !ctl.profileBusy, onClick = {
-                ctl.createProfile(hp.hid, name, if (clone) hp.prof else null, clone && sessions, clone && memory) { onDismiss() }
+                ctl.createProfile(hp.hid, name, if (clone) hp.prof else null, clone && sessions, clone && memory) {
+                    if (clone && projects) hub.clone.start(CloneSpec(hp.hid, hp.prof, hp.hid, name,
+                        projects = hub.projectsOf(hp.hid, hp.prof).filter { !it.isHome && !it.isAuto && !it.archived && it.path != null }))
+                    onDismiss()
+                }
             }) { Text(if (clone) hub.tr("prof_do_clone", "Clone") else hub.tr("prof_do_create", "Create")) }
         }
     }
@@ -1177,6 +1182,7 @@ private fun CopyForm(hub: ChatController, src: CopySrc, onDismiss: () -> Unit) {
     var withConfig by remember(src) { mutableStateOf(false) }
     var withProjects by remember(src) { mutableStateOf(true) }
     var withSessions by remember(src) { mutableStateOf(true) }
+    var withProjSessions by remember(src) { mutableStateOf(false) }
     val profiles = hub.profilesOf(dstHost)
     val targetProjects = hub.projectsOf(dstHost, dstProf).filter { !it.isHome && !it.isAuto && !it.archived && it.path != null }
     val srcProfSessions = hub.hostSessions["${src.hp.hid}|${src.hp.prof}"].orEmpty().filter { visibleSession(it) }
@@ -1207,6 +1213,10 @@ private fun CopyForm(hub: ChatController, src: CopySrc, onDismiss: () -> Unit) {
         Pick(hub.tr("copy_profile", "Profile"), dstProf, profiles.map { p -> p to { dstProf = p; dstProj = null } })
         if (src.sess != null) Pick(hub.tr("copy_project", "Project"), dstProj?.name ?: hub.tr("copy_keep_folder", "Keep original folders"),
             listOf(hub.tr("copy_keep_folder", "Keep original folders") to { dstProj = null }) + targetProjects.map { p -> p.name to { dstProj = p } })
+        if (src.proj != null) Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(withProjSessions, { withProjSessions = it }, enabled = !ctl.busy)
+            Text(hub.tr("copy_sessions", "Sessions") + " (${src.proj.sessionIds.size})", style = MaterialTheme.typography.bodySmall)
+        }
         if (src.sess == null && src.proj == null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(withConfig, { withConfig = it }, enabled = !ctl.busy)
@@ -1228,7 +1238,7 @@ private fun CopyForm(hub: ChatController, src: CopySrc, onDismiss: () -> Unit) {
             TextButton(enabled = !ctl.busy, onClick = {
                 val spec = when {
                     src.sess != null -> CloneSpec(src.hp.hid, src.hp.prof, dstHost, dstProf, listOf(src.sess.id), dstProj?.path)
-                    src.proj != null -> CloneSpec(src.hp.hid, src.hp.prof, dstHost, dstProf, src.proj.sessionIds, null, listOf(src.proj))
+                    src.proj != null -> CloneSpec(src.hp.hid, src.hp.prof, dstHost, dstProf, if (withProjSessions) src.proj.sessionIds else emptyList(), null, listOf(src.proj))
                     else -> CloneSpec(src.hp.hid, src.hp.prof, dstHost, dstProf,
                         if (withSessions) srcProfSessions.map { it.id } else emptyList(), null,
                         if (withProjects) srcProjects else emptyList(), withConfig)
