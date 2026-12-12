@@ -62,7 +62,7 @@ def main():
     with open(ICO, "wb") as f:
         f.write(out + b"".join(pngs[n] for n in SIZES))
     # Same tile, same H, same padding as the client; only the glyph colour differs so the two trays can be told apart.
-    write_ico(RELAY_ICO, RELAY_SIZES, ("relay", ((0, 0, 0), (45, 212, 191))))
+    # The relay tray icon (H inside a monitor frame) is a fixed asset: HermesAndroid/pc/tray/hermes-relay.ico, not generated.
 
 
 main()
